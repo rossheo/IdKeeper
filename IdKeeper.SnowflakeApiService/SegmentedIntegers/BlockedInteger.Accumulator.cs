@@ -287,8 +287,11 @@ public static partial class BlockedInteger
 				proto.Blocks.Add(Encoders.EncodeDescending(bufferSpan));
 			}
 			else if (_maxAbsDod <= (UInt64)DeltaOfDeltaSelectThreshold
-				&& bufferSpan.Length >= DeltaOfDeltaBlockMinCount)
+				&& (bufferSpan.Length >= DeltaOfDeltaBlockMinCount
+					|| (bufferSpan.Length == 2 && valueRange > (UInt64)DeltaBlockMax)))
 			{
+				// 값이 2개뿐인 head가 Int64 경계를 넘으면(예: MaxValue 다음 MinValue) 실제 범위가
+				// DeltaBlock의 한계를 넘는다. first + first_delta만으로 표현한다.
 				// 비단조이고 delta-of-delta가 매우 작음 → DeltaOfDeltaBlock (DeltaBlock보다 더 효율적)
 				proto.Blocks.Add(Encoders.EncodeDeltaOfDelta(bufferSpan));
 			}

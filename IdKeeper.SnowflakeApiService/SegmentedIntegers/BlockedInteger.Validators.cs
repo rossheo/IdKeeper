@@ -186,7 +186,7 @@ public static partial class BlockedInteger
 			}
 
 			// DeltaOfDeltas가 비어 있으면 first + firstDelta 두 값(count 2)을 표현한다.
-			// encoder는 count ≥ 3에서만 emit하지만 count 2도 디코딩 가능하므로
+			// encoder는 Int64 경계를 넘는 두 값에서만 emit하지만, 그 외의 count 2도 디코딩 가능하므로
 			// 외부 도구가 만든 proto를 받아들이기 위해 허용한다.
 			Int32 totalCount = block.DeltaOfDeltas.Count + 2;
 			if (totalCount > MaxBlockValues)
@@ -247,7 +247,7 @@ public static partial class BlockedInteger
 			if (unchecked((UInt64)(max - min)) > (UInt64)DeltaBlockMax)
 			{
 				errors.Add($"Block[{blockIndex}] (Delta): 범위는 {DeltaBlockMax} 이하여야 함" +
-					$" (현재: {max - min})");
+					$" (현재: {unchecked((UInt64)(max - min))})");
 			}
 		}
 	}

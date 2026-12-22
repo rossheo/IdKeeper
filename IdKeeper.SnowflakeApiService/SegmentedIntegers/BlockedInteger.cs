@@ -13,7 +13,8 @@ using PbDeltaOfDeltaBlock = Pb.BlockedInteger.Types.Block.Types.DeltaOfDeltaBloc
 /// - AscendingBlock:        단조증가(비내림차순) → first + repeated uint64 diffs (≤8191개)
 /// - DescendingBitmapBlock: strictly descending, range ≤ 63, count ≥ 8 → first + uint64 bits
 /// - DescendingBlock:       단조감소(비오름차순) → first + repeated uint64 diffs (≤8191개)
-/// - DeltaOfDeltaBlock:     nearly-arithmetic (encoder: max|dod| ≤ 63, proto limit: ≤ 8,191, count ≥ 3)
+/// - DeltaOfDeltaBlock:     nearly-arithmetic (encoder: max|dod| ≤ 63, proto limit: ≤ 8,191, count ≥ 3,
+///                          Int64 경계를 넘는 두 값은 count 2)
 ///                          → first + first_delta + sint64 dods
 /// - DeltaBlock:            range ≤ 8,191 → reference + sint64 deltas (≤2-byte zigzag)
 /// <para>
@@ -166,8 +167,12 @@ public static partial class BlockedInteger
 			throw new ArgumentOutOfRangeException(nameof(pageSize),
 				$"pageSize({pageSize})는 0보다 커야 함");
 
-		Int64 startIndex = checked(pageIndex * pageSize);
-		Int64 endIndex = checked(startIndex + pageSize);
+		// 위치가 Int64를 넘는 페이지에는 값이 있을 수 없다. 다른 범위 밖 페이지처럼 빈 결과를 반환한다.
+		if (pageIndex >= Int64.MaxValue / pageSize)
+			return [];
+
+		Int64 startIndex = pageIndex * pageSize;
+		Int64 endIndex = startIndex + pageSize;
 
 		// capacity는 pageSize로 둔다. 전체 블록을 스캔해 정확한 크기를 구하면
 		// 아래 루프의 블록 단위 early-exit 이점을 잃어 페이지네이션이 매번 full scan이 된다.
