@@ -130,6 +130,10 @@ builder.AddDotnetProject(
 	// Service 노드에 직접 볼륨을 추가한다.
 	.PublishAsDockerComposeService((_, service) =>
 	{
+		// Aspire는 컨테이너 포트만 적어("${WEB_PORT}") 호스트 포트가 컨테이너를 만들 때마다 임의로
+		// 정해진다. 접속 주소가 바뀌지 않도록 같은 번호로 고정한다.
+		service.Ports = [.. service.Ports.Select(port => port.Contains(':') ? port : $"{port}:{port}")];
+
 		service.AddVolume(new Volume
 		{
 			Name = "redis-backup-data",

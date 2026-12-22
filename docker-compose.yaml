@@ -104,7 +104,7 @@ services:
       SEQ_PORT: "80"
       SEQ_URI: "http://seq:80"
     ports:
-      - "${WEB_PORT}"
+      - "${WEB_PORT}:${WEB_PORT}"
     volumes:
       - type: "volume"
         target: "/data/redis-backup"
