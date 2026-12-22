@@ -25,17 +25,14 @@ public sealed class SnowflakeClientSmokeTests : IDisposable
 		typeof(SnowflakeHostedService)
 			.GetField("_allocatingCount", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
-	private static readonly FieldInfo ExpiredTicksField =
+	private static readonly FieldInfo LeaseField =
 		typeof(SnowflakeHostedService)
-			.GetField("_expiredAtUtcTicks", BindingFlags.NonPublic | BindingFlags.Instance)!;
+			.GetField("_lease", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
 	private static readonly MethodInfo RenewMethod =
 		typeof(SnowflakeHostedService)
 			.GetMethod("RenewAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
-	private static readonly FieldInfo RenewTicksField =
-		typeof(SnowflakeHostedService)
-			.GetField("_renewAtUtcTicks", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
 	private static readonly MethodInfo NextLoopDelayMethod =
 		typeof(SnowflakeHostedService)
@@ -110,16 +107,29 @@ public sealed class SnowflakeClientSmokeTests : IDisposable
 		=> (Task)RenewMethod.Invoke(_sut, [CancellationToken.None])!;
 
 	/// <summary>서버가 200 + 지정한 노드 ID 목록으로 응답하도록 설정한다 (빈 목록 = NotFound).</summary>
-	private DateTimeOffset SetRenewOk(params Int32[] ids)
+	private void SetRenewOk(params Int32[] ids)
 	{
 		DateTimeOffset expiry = DateTimeOffset.UtcNow.AddMinutes(50);
 		_fakeHandler.RenewResponder = () => new HttpResponseMessage(HttpStatusCode.OK)
 		{
 			Content = JsonContent.Create(new IdKeeperApiClient.ResponseV1Renew(
-				[.. ids.Select(id => new IdKeeperApiClient.IdRecord(id, expiry))]))
+				[.. ids.Select(id => new IdKeeperApiClient.IdRecord(id, expiry))],
+				ExpiresInSeconds: 50 * 60))
 		};
-		return expiry;
 	}
+
+	/// <summary>age 전에 시작한 임대를 설정한다. age가 duration 이상이면 만료된 임대가 된다.</summary>
+	private void SetLease(TimeSpan age, TimeSpan duration, TimeSpan renewAfter)
+	{
+		ManualClock clock = new(DateTimeOffset.UtcNow);
+		NodeLease lease = NodeLease.Start(clock).WithDuration(duration, renewAfter);
+		clock.Advance(age);
+		LeaseField.SetValue(_sut, lease);
+	}
+
+	private void SetExpiredLease() => SetLease(
+		age: TimeSpan.FromMinutes(51), duration: TimeSpan.FromMinutes(50),
+		renewAfter: TimeSpan.FromMinutes(25));
 
 	/// <summary>
 	/// 다수 스레드의 동시 발급 결과에 중복 ID가 없어야 한다.
@@ -315,17 +325,19 @@ public sealed class SnowflakeClientSmokeTests : IDisposable
 		Assert.Empty(await _sut.AllocateIdAsync(1, CancellationToken.None));
 	}
 
-	/// <summary>정상 갱신은 서버가 준 만료 시각을 그대로 반영해야 한다.</summary>
+	/// <summary>정상 갱신은 서버가 준 임대 기간을 그대로 반영해야 한다.</summary>
 	[Fact]
-	public async Task Renew_Success_UpdatesExpiry()
+	public async Task Renew_Success_UpdatesLease()
 	{
 		SetSlots(3);
-		DateTimeOffset expiry = SetRenewOk(0, 1, 2);
+		SetRenewOk(0, 1, 2);
 
 		await InvokeRenewAsync();
 
 		Assert.NotNull(SlotField.GetValue(_sut));
-		Assert.Equal(expiry.UtcDateTime.Ticks, (Int64)ExpiredTicksField.GetValue(_sut)!);
+		NodeLease lease = Assert.IsType<NodeLease>(LeaseField.GetValue(_sut));
+		Assert.Equal(TimeSpan.FromMinutes(50), lease.Duration);
+		Assert.False(lease.IsRenewDue);
 		Assert.True(await _sut.IsReadyAsync(CancellationToken.None));
 	}
 
@@ -340,7 +352,7 @@ public sealed class SnowflakeClientSmokeTests : IDisposable
 		SetSlots(3);
 		Assert.True(await _sut.IsReadyAsync(CancellationToken.None));
 
-		ExpiredTicksField.SetValue(_sut, DateTime.UtcNow.AddSeconds(-1).Ticks);
+		SetExpiredLease();
 
 		Assert.False(await _sut.IsReadyAsync(CancellationToken.None));
 		// 슬롯은 아직 살아 있지만 발급도 함께 차단되어야 한다 (동일한 게이트 조건).
@@ -351,9 +363,8 @@ public sealed class SnowflakeClientSmokeTests : IDisposable
 	/// <summary>갱신 시점·만료 시점을 설정한 뒤 NextLoopDelay()의 반환값을 얻는다.</summary>
 	private TimeSpan InvokeNextLoopDelay(TimeSpan renewIn, TimeSpan expireIn)
 	{
-		DateTime utcNow = DateTime.UtcNow;
-		RenewTicksField.SetValue(_sut, (utcNow + renewIn).Ticks);
-		ExpiredTicksField.SetValue(_sut, (utcNow + expireIn).Ticks);
+		TimeSpan age = TimeSpan.FromHours(1);
+		SetLease(age, duration: age + expireIn, renewAfter: age + renewIn);
 		return (TimeSpan)NextLoopDelayMethod.Invoke(_sut, [])!;
 	}
 
@@ -377,7 +388,7 @@ public sealed class SnowflakeClientSmokeTests : IDisposable
 		TimeSpan delay = InvokeNextLoopDelay(
 			renewIn: TimeSpan.FromMinutes(-1), expireIn: TimeSpan.FromMinutes(20));
 
-		Assert.InRange(delay, TimeSpan.FromMinutes(4.9), TimeSpan.FromMinutes(5));
+		Assert.Equal(TimeSpan.FromMinutes(5), delay);
 	}
 
 	/// <summary>만료가 임박해도 최소 간격 아래로는 내려가지 않아야 한다 (busy loop 방지).</summary>
@@ -586,7 +597,7 @@ public sealed class SnowflakeClientSmokeTests : IDisposable
 	/// 뒤에야 서버로 노드 Id를 반납해야 한다.
 	///
 	/// 이 경로는 사후 EnsureStillValid()로 막을 수 없다. RemoveAsync는 StopIssuing과 달리
-	/// 만료 시각을 MaxValue로 되돌리므로 그 검사가 통과하고, 슬롯을 이미 캡처한 발급이
+	/// 임대를 null(만료 없음)로 되돌리므로 그 검사가 통과하고, 슬롯을 이미 캡처한 발급이
 	/// 반납 이후까지 살아남아 서버가 재할당한 노드 Id와 겹친다.
 	///
 	/// 설계: 게이트 타임소스가 CreateId() 안에서 발급 스레드를 멈춰 세워 in-flight 상태를
@@ -641,7 +652,7 @@ public sealed class SnowflakeClientSmokeTests : IDisposable
 		SetSlots(3);
 		Assert.True(_sut.NextId() > 0);
 
-		ExpiredTicksField.SetValue(_sut, DateTime.UtcNow.AddSeconds(-1).Ticks);
+		SetExpiredLease();
 
 		Assert.Throws<SnowflakeNotReadyException>(() => _sut.NextId());
 	}

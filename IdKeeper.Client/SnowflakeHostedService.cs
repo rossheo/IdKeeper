@@ -46,11 +46,15 @@ internal class SnowflakeHostedService : BackgroundService, ISnowflakeIdGenerator
 	private Int32 _nextSlot;
 	private Int32 _allocatingCount;
 	private TaskCompletionSource? _drainTcs;
-	// 두 시각 모두 RenewLoop 외의 스레드에서도 접근한다 (_expiredAtUtcTicks는
-	// AllocateIdCoreAsync의 임의 스레드, _renewAtUtcTicks는 셧다운 스레드의 RemoveAsync).
-	// torn read 방지와 가시성 보장을 위해 ticks(Int64) + Volatile로 통일해 다룬다.
-	private Int64 _renewAtUtcTicks = DateTime.MaxValue.Ticks;
-	private Int64 _expiredAtUtcTicks = DateTime.MaxValue.Ticks;
+	// 발급 스레드와 셧다운 스레드에서도 접근하므로 Volatile로 다룬다. null은 "만료 없음"으로,
+	// 임대를 받기 전이거나 반납 중일 때다. 이때 새 발급은 _generatorSlots가 null이라 막힌다.
+	private NodeLease? _lease;
+
+	/// <summary>
+	/// 만료 판단에 쓰는 시계. 테스트에서만 바꾼다 — 생성자 인자로 두면 소비자 앱이 DI에 등록한
+	/// TimeProvider가 주입돼, 임대와 무관한 가짜 시계가 만료 판단을 멈출 수 있다.
+	/// </summary>
+	internal TimeProvider Clock { get; init; } = TimeProvider.System;
 
 	public SnowflakeHostedService(
 		ILogger<SnowflakeHostedService> logger,
@@ -181,8 +185,9 @@ internal class SnowflakeHostedService : BackgroundService, ISnowflakeIdGenerator
 				}
 
 				Int32 requestCount = _options.GeneratorCount;
+				NodeLease requested = NodeLease.Start(Clock);
 				RequestV1Alloc requestAlloc = new(
-					Count: requestCount, _requester, DateTimeOffset.UtcNow);
+					Count: requestCount, _requester, requested.StartUtc);
 				ResponseV1Alloc? responseAlloc = await CallApiAsync(
 					client => client.PostIdKeeperAlloc(requestAlloc, cancellationToken))
 					.ConfigureAwait(false);
@@ -256,19 +261,15 @@ internal class SnowflakeHostedService : BackgroundService, ISnowflakeIdGenerator
 						.Select(r => new GeneratorSlot(new IdGenerator(r.Id, options)))
 						.ToArray();
 
-					DateTime utcNow = DateTime.UtcNow;
-					DateTime expiredAtUtc = responseAlloc.Ids.Min(r => r.ExpiredAtUtc).UtcDateTime;
+					DateTimeOffset utcNow = Clock.GetUtcNow();
+					DateTimeOffset expiredAtUtc = responseAlloc.Ids.Min(r => r.ExpiredAtUtc);
 
-					// 방금 받은 리스가 로컬 시계 기준으로 이미 만료라면 두 시계의 괴리가 리스
-					// 길이를 넘어선 것이므로, 발급이 즉시 전량 차단되는 상태로 기동하지 않도록
-					// fail-fast 한다.
-					// 주의: 이 검사가 잡는 건 로컬 시계가 서버보다 '앞선' 방향뿐이다. 로컬이
-					// '뒤처진' 경우 (만료 - 로컬now)가 오히려 리스보다 커져 항상 통과한다 —
-					// 클라이언트가 로컬 정보만으로 그 방향을 검출할 수 없다는 사실은 그대로다.
-					// 대신 요청에 ClientUtcNow를 실어 보내 서버가 판정한다: 뒤처짐이
-					// CleanupGracePeriod를 넘으면 서버가 Alloc을 409로 거부하므로 여기까지
-					// 오지 않는다(Renew는 거부하지 않고 경고만 한다).
-					// 따라서 이 로컬 검사는 '앞선' 방향 전용 가드로 남는다.
+					// 만료 판단은 더 이상 두 시계를 비교하지 않지만 이 검사는 남긴다. IdGen은
+					// 기동 시점의 로컬 시각을 SnowflakeId의 타임스탬프로 쓰므로, 시계가 크게
+					// 앞선 채 기동하면 미래 타임스탬프로 발급하게 되어 이 노드 ID를 다음에
+					// 받는 프로세스와 ID가 겹칠 수 있다. 서버는 앞선 방향을 거부하지 않는다.
+					// 뒤처진 방향은 여기서 잡히지 않으며, 서버가 ClientUtcNow로 판정해
+					// CleanupGracePeriod를 넘으면 Alloc을 409로 거부한다.
 					if (expiredAtUtc <= utcNow)
 					{
 						_logger.LogCritical(
@@ -281,12 +282,13 @@ internal class SnowflakeHostedService : BackgroundService, ISnowflakeIdGenerator
 						return;
 					}
 
-					Volatile.Write(ref _expiredAtUtcTicks, expiredAtUtc.Ticks);
-					// 의도된 동작: 갱신 시점을 현재 시각으로 설정해 첫 RenewLoop 진입 시
-					// 즉시 Renew를 1회 수행한다. 시작 직후 갱신 경로가 정상인지 조기에
-					// 검증하고, 이후 갱신 시점은 RenewAsync가 만료 시각의 절반 지점으로
-					// 재계산한다.
-					Volatile.Write(ref _renewAtUtcTicks, utcNow.Ticks);
+					// 의도된 동작: 갱신 시점을 0으로 두어 첫 RenewLoop 진입 시 즉시 Renew를
+					// 1회 수행한다. 시작 직후 갱신 경로가 정상인지 조기에 검증하고, 이후 갱신
+					// 시점은 RenewAsync가 임대 기간의 절반 지점으로 정한다.
+					TimeSpan duration = GetLeaseDuration(
+						responseAlloc.ExpiresInSeconds, responseAlloc.Ids, requested);
+					Volatile.Write(
+						ref _lease, requested.WithDuration(duration, renewAfter: TimeSpan.Zero));
 
 					Volatile.Write(ref _generatorSlots, slots);
 
@@ -337,7 +339,22 @@ internal class SnowflakeHostedService : BackgroundService, ISnowflakeIdGenerator
 	/// <inheritdoc />
 	public bool IsReady
 		=> Volatile.Read(ref _generatorSlots) is not null
-			&& DateTime.UtcNow.Ticks < Volatile.Read(ref _expiredAtUtcTicks);
+			&& !IsLeaseExpired;
+
+	/// <summary>현재 임대. 테스트에서 갱신이 반영됐는지 확인하는 용도다.</summary>
+	internal NodeLease? CurrentLease => Volatile.Read(ref _lease);
+
+	private bool IsLeaseExpired => Volatile.Read(ref _lease) is { IsExpired: true };
+
+	/// <summary>
+	/// 요청을 보낸 시점부터의 임대 기간. 서버가 기간을 보내지 않는 구버전이면 만료 시각과 로컬
+	/// 시각의 차이로 대신한다. 이때는 예전처럼 두 시계의 오차가 기간에 섞인다.
+	/// </summary>
+	private static TimeSpan GetLeaseDuration(
+		Int32? expiresInSeconds, List<IdRecord> ids, NodeLease requested)
+		=> expiresInSeconds is > 0
+			? TimeSpan.FromSeconds(expiresInSeconds.Value)
+			: ids.Min(r => r.ExpiredAtUtc) - requested.StartUtc;
 
 	/// <inheritdoc />
 	public Int64 NextId()
@@ -345,8 +362,8 @@ internal class SnowflakeHostedService : BackgroundService, ISnowflakeIdGenerator
 		// 비동기 경로와 동일하게 드레인 카운터에 참여한다. RemoveAsync는 이 카운터가 0이 될
 		// 때까지 기다린 뒤에야 서버로 노드 Id를 반납하므로, 여기서 빠지면 슬롯을 이미 캡처한
 		// 발급이 반납 이후까지 살아남아 서버가 재할당한 노드 Id와 겹칠 수 있다.
-		// 사후 EnsureStillValid()로는 막지 못한다 — RemoveAsync는 StopIssuing과 달리 만료
-		// 시각을 MaxValue로 되돌리므로 그 검사가 통과한다.
+		// 사후 EnsureStillValid()로는 막지 못한다 — RemoveAsync는 StopIssuing과 달리 임대를
+		// null(만료 없음)로 되돌리므로 그 검사가 통과한다.
 		EnterAllocating();
 		try
 		{
@@ -397,7 +414,7 @@ internal class SnowflakeHostedService : BackgroundService, ISnowflakeIdGenerator
 
 	private void EnsureStillValid()
 	{
-		if (Volatile.Read(ref _expiredAtUtcTicks) <= DateTime.UtcNow.Ticks)
+		if (IsLeaseExpired)
 		{
 			throw NotReady();
 		}
@@ -449,7 +466,7 @@ internal class SnowflakeHostedService : BackgroundService, ISnowflakeIdGenerator
 		// 만료된 노드 ID는 서버가 다른 프로세스에 재할당할 수 있어 ID 중복 위험이 있다.
 		// 검사 통과 직후 만료가 지날 수 있는 best-effort 검사지만, 만료 절반 시점에
 		// 갱신하는 리스 설계상 그 마진 안에서 허용된다.
-		if (Volatile.Read(ref _expiredAtUtcTicks) <= DateTime.UtcNow.Ticks) return [];
+		if (IsLeaseExpired) return [];
 
 		Int32 n = slots.Length;
 		// 모든 슬롯은 InitializeAsync에서 단일 IdGeneratorOptions로 생성되므로
@@ -514,7 +531,7 @@ internal class SnowflakeHostedService : BackgroundService, ISnowflakeIdGenerator
 		// 만료 경로(만료 즉시 슬롯을 내리는 쪽)는 drain을 기다리지 않으므로 여기서
 		// 재검사해야 한다 — 이미 소비된 ID는 gap으로 버리는 편이 다른 프로세스와의
 		// 중복 발급보다 안전하다.
-		if (Volatile.Read(ref _expiredAtUtcTicks) <= DateTime.UtcNow.Ticks) return [];
+		if (IsLeaseExpired) return [];
 
 		return result;
 	}
@@ -553,8 +570,7 @@ internal class SnowflakeHostedService : BackgroundService, ISnowflakeIdGenerator
 				new(TaskCreationOptions.RunContinuationsAsynchronously);
 			Volatile.Write(ref _drainTcs, drainTcs);
 			Volatile.Write(ref _generatorSlots, null);
-			Volatile.Write(ref _expiredAtUtcTicks, DateTime.MaxValue.Ticks);
-			Volatile.Write(ref _renewAtUtcTicks, DateTime.MaxValue.Ticks);
+			Volatile.Write(ref _lease, null);
 
 			// 이미 슬롯을 캡처한 진행 중 AllocateIdAsync가 끝날 때까지 대기.
 			// 드레인 완료 후에야 서버로 노드 ID를 반납 — 유니크니스 보장.
@@ -612,7 +628,8 @@ internal class SnowflakeHostedService : BackgroundService, ISnowflakeIdGenerator
 				throw new SnowflakeRuntimeException("Cannot renew: GeneratorSlots is null.");
 			}
 
-			RequestV1Renew requestRenew = new(_requester, DateTimeOffset.UtcNow);
+			NodeLease requested = NodeLease.Start(Clock);
+			RequestV1Renew requestRenew = new(_requester, requested.StartUtc);
 			ResponseV1Renew? responseRenew = await CallApiAsync(
 				client => client.PostIdKeeperRenew(requestRenew, cancellationToken))
 				.ConfigureAwait(false);
@@ -653,24 +670,24 @@ internal class SnowflakeHostedService : BackgroundService, ISnowflakeIdGenerator
 				throw new SnowflakeRuntimeException(message);
 			}
 
-			DateTime utcNow = DateTime.UtcNow;
-			DateTime expiredAtUtc = responseRenew.Ids.Min(r => r.ExpiredAtUtc).UtcDateTime;
+			TimeSpan duration = GetLeaseDuration(
+				responseRenew.ExpiresInSeconds, responseRenew.Ids, requested);
 
-			// 방금 갱신한 리스가 로컬 시계 기준 이미 만료 — 두 시계의 괴리가 리스 길이를
-			// 넘어선 것이므로 InitializeAsync와 동일하게 fail-fast 한다.
-			// (로컬 시계가 앞선 방향 전용 가드다. 뒤처진 방향은 서버가 ClientUtcNow로 판정하며,
-			// Renew에서는 거부하지 않고 경고만 남긴다. 자세한 내용은 InitializeAsync의 주석 참고.)
-			if (expiredAtUtc <= utcNow)
+			// 기간을 보내지 않는 구버전 서버에서만 일어난다 — 로컬 시계가 리스 길이보다 더 앞서
+			// 있다. 기간을 받으면 로컬 시각과 비교하지 않으므로 이 검사가 필요 없다. IdGen은
+			// 기동 뒤에는 로컬 시각을 다시 읽지 않아, 실행 중에 시계가 바뀌어도 타임스탬프는
+			// 영향을 받지 않는다(InitializeAsync의 검사가 기동 시점을 맡는다).
+			if (duration <= TimeSpan.Zero)
 			{
-				string message = $"Renewed lease is already expired by the local clock" +
-					$" (expiredAtUtc={expiredAtUtc:O}, localUtcNow={utcNow:O})." +
+				string message = "Renewed lease is already expired by the local clock" +
+					$" (localUtcNow={requested.StartUtc:O}, duration={duration})." +
 					" Check clock synchronization.";
 				StopIssuing(message);
 				throw new SnowflakeRuntimeException(message);
 			}
 
-			Volatile.Write(ref _expiredAtUtcTicks, expiredAtUtc.Ticks);
-			Volatile.Write(ref _renewAtUtcTicks, (utcNow + (expiredAtUtc - utcNow) / 2).Ticks);
+			Volatile.Write(
+				ref _lease, requested.WithDuration(duration, renewAfter: duration / 2));
 		}
 		catch (OperationCanceledException)
 		{
@@ -697,15 +714,15 @@ internal class SnowflakeHostedService : BackgroundService, ISnowflakeIdGenerator
 
 	/// <summary>
 	/// 리스가 더 이상 유효하지 않다고 판단됐을 때 즉시 발급을 차단한다.
-	/// 슬롯을 내리는 것만으로는 이미 슬롯을 캡처한 in-flight 발급을 막지 못하므로, 만료 시각도
-	/// 함께 과거로 돌려 AllocateIdCoreAsync의 사후 재검사가 결과를 버리게 한다.
+	/// 슬롯을 내리는 것만으로는 이미 슬롯을 캡처한 in-flight 발급을 막지 못하므로, 임대도
+	/// 함께 만료시켜 AllocateIdCoreAsync의 사후 재검사가 결과를 버리게 한다.
 	/// 이후 RemoveAsync는 슬롯이 null이라 조기 반환하지만, 리스가 이미 무효하므로
 	/// 서버 반납은 불필요하다.
 	/// </summary>
 	private void StopIssuing(string reason)
 	{
-		Volatile.Write(ref _expiredAtUtcTicks, DateTime.UtcNow.Ticks);
-		Volatile.Write(ref _renewAtUtcTicks, DateTime.MaxValue.Ticks);
+		// 기간이 0인 임대는 항상 만료 상태다.
+		Volatile.Write(ref _lease, NodeLease.Start(Clock));
 		GeneratorSlot[]? slots = Interlocked.Exchange(ref _generatorSlots, null);
 
 		_logger.LogError(
@@ -725,15 +742,13 @@ internal class SnowflakeHostedService : BackgroundService, ISnowflakeIdGenerator
 	{
 		TimeSpan delay = _options.RenewLoopDuration;
 
-		DateTime utcNow = DateTime.UtcNow;
-		DateTime renewAtUtc = new(Volatile.Read(ref _renewAtUtcTicks), DateTimeKind.Utc);
-		if (renewAtUtc > utcNow)
+		NodeLease? lease = Volatile.Read(ref _lease);
+		if (lease is null || !lease.IsRenewDue)
 		{
 			return delay;
 		}
 
-		DateTime expiredAtUtc = new(Volatile.Read(ref _expiredAtUtcTicks), DateTimeKind.Utc);
-		TimeSpan remaining = expiredAtUtc - utcNow;
+		TimeSpan remaining = lease.Remaining;
 		if (remaining <= TimeSpan.Zero)
 		{
 			// 이미 만료 — 다음 주기에 만료 분기로 즉시 진입하도록 최소 간격만 대기한다.
@@ -755,21 +770,22 @@ internal class SnowflakeHostedService : BackgroundService, ISnowflakeIdGenerator
 		{
 			try
 			{
-				DateTime utcNow = DateTime.UtcNow;
-				DateTime expiredAtUtc = new(Volatile.Read(ref _expiredAtUtcTicks), DateTimeKind.Utc);
-				DateTime renewAtUtc = new(Volatile.Read(ref _renewAtUtcTicks), DateTimeKind.Utc);
-				if (renewAtUtc <= utcNow && utcNow < expiredAtUtc)
-				{
-					await RenewAsync(cancellationToken).ConfigureAwait(false);
-				}
-				else if (expiredAtUtc <= utcNow)
+				NodeLease? lease = Volatile.Read(ref _lease);
+				if (lease is { IsExpired: true })
 				{
 					// 만료 즉시 슬롯을 내려 발급을 차단한다. 만료된 노드 ID는 서버가
 					// 다른 프로세스에 재할당할 수 있으므로, 셧다운이 완료될 때까지 발급을
 					// 계속하면 ID가 중복될 수 있다.
-					StopIssuing($"node id lease expired at {expiredAtUtc:O}");
-					throw new SnowflakeRuntimeException(
-						$"Snowflake node id was expired. expireAtUtc={expiredAtUtc:O}");
+					string message = $"Snowflake node id lease expired" +
+						$" (startUtc={lease.StartUtc:O}, duration={lease.Duration}," +
+						$" elapsed={lease.Elapsed}).";
+					StopIssuing(message);
+					throw new SnowflakeRuntimeException(message);
+				}
+
+				if (lease is { IsRenewDue: true })
+				{
+					await RenewAsync(cancellationToken).ConfigureAwait(false);
 				}
 
 				await Task.Delay(NextLoopDelay(), cancellationToken).ConfigureAwait(false);

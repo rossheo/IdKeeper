@@ -72,7 +72,8 @@ public class IdKeeperControllerAlloc(
 						layout.BitCountOfNodeId,
 						layout.BitCountOfSequenceId),
 					Ids = [.. success.Ids.Select(id =>
-						new IdRecord(id, new DateTimeOffset(success.ExpiredAtUtc, TimeSpan.Zero)))]
+						new IdRecord(id, new DateTimeOffset(success.ExpiredAtUtc, TimeSpan.Zero)))],
+					ExpiresInSeconds = (Int32)setting.FirstTimeExpiration.TotalSeconds
 				};
 				return Ok(response);
 

@@ -42,11 +42,12 @@ public class IdKeeperControllerRenew(
 
 		return result switch
 		{
-			RenewResult.NotFound => Ok(new IdKeeperResponseV1Renew { Ids = [] }),
+			RenewResult.NotFound => Ok(new IdKeeperResponseV1Renew { Ids = [], ExpiresInSeconds = 0 }),
 			RenewResult.Success success => Ok(new IdKeeperResponseV1Renew
 			{
 				Ids = [.. success.Ids.Select(id =>
-					new IdRecord(id, new DateTimeOffset(success.ExpiredAtUtc, TimeSpan.Zero)))]
+					new IdRecord(id, new DateTimeOffset(success.ExpiredAtUtc, TimeSpan.Zero)))],
+				ExpiresInSeconds = (Int32)setting.LeaseDuration.TotalSeconds
 			}),
 			_ => throw new InvalidOperationException($"Unexpected {nameof(RenewResult)}: {result.GetType()}"),
 		};

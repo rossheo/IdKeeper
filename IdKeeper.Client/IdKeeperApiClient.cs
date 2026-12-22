@@ -115,10 +115,14 @@ internal class IdKeeperApiClient
 	// PostAsync 안에서 찍지 않고 생성 지점에서 찍는다 — RequestV1Remove는 이 필드를 갖지 않아
 	// 제네릭 처리에 예외 경로가 필요하고, 생성→전송 지연은 마이크로초라 분 단위 임계값에 무의미하다.
 	public record RequestV1Alloc(Int32 Count, string Requester, DateTimeOffset ClientUtcNow);
+
+	// ExpiresInSeconds: 임대 기간(초). 서버와 로컬의 시각을 비교하지 않고 만료를 재기 위한 값이다.
+	// 이 필드를 보내지 않는 구버전 서버면 null이며, 그때만 ExpiredAtUtc로 만료를 계산한다.
 	public record ResponseV1Alloc(
 		DateTimeOffset BaseDateTime,
 		ResponseV1Alloc.BitCountRecord BitCount,
-		List<IdRecord> Ids)
+		List<IdRecord> Ids,
+		Int32? ExpiresInSeconds = null)
 	{
 		public override string ToString()
 		{
@@ -133,7 +137,8 @@ internal class IdKeeperApiClient
 			}
 
 			string ids = string.Join(", ", Ids.Select(static r => r.ToString()));
-			return $"BaseDateTime: {BaseDateTime:O}, {bitCountText}, Count={Ids.Count}, Ids=[{ids}]";
+			return $"BaseDateTime: {BaseDateTime:O}, {bitCountText}," +
+				$" ExpiresInSeconds={ExpiresInSeconds}, Count={Ids.Count}, Ids=[{ids}]";
 		}
 
 		public record BitCountRecord(Int32 Timestamp, Int32 NodeId, Int32 SequenceId)
@@ -149,7 +154,7 @@ internal class IdKeeperApiClient
 			"v1/IdKeeper/Alloc", requestAlloc, "allocating node ids", cancellationToken);
 
 	public record RequestV1Renew(string Requester, DateTimeOffset ClientUtcNow);
-	public record ResponseV1Renew(List<IdRecord> Ids)
+	public record ResponseV1Renew(List<IdRecord> Ids, Int32? ExpiresInSeconds = null)
 	{
 		public override string ToString()
 		{
@@ -159,7 +164,7 @@ internal class IdKeeperApiClient
 			}
 
 			string ids = string.Join(", ", Ids.Select(static r => r.ToString()));
-			return $"Count={Ids.Count}, Ids=[{ids}]";
+			return $"ExpiresInSeconds={ExpiresInSeconds}, Count={Ids.Count}, Ids=[{ids}]";
 		}
 	}
 

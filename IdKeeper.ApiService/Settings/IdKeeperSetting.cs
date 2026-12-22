@@ -14,12 +14,12 @@ public sealed class IdKeeperSetting
 	[Required, Range(typeof(TimeSpan), "00:01:00", "00:20:00")]
 	public TimeSpan FirstTimeExpiration { get; set; } = TimeSpan.FromMinutes(10);
 
-	// 클라이언트는 자기 로컬 시계로 만료를 판단해 발급을 멈추지만, 노드 ID가 실제로 다른
-	// 프로세스에게 넘어가는 시점은 CleanupExpiredJob이 비트맵 비트를 지울 때다. 클라이언트
-	// 시계가 서버보다 뒤처져 있으면 서버가 이미 회수·재할당한 노드 ID를 클라이언트가 계속
-	// 쓰는 구간이 생겨 Snowflake ID가 중복된다. 회수 기준 시각을 이만큼 과거로 당겨 그 오차를
-	// 흡수한다 — 안전 조건이 "시계 오차 < 이 값"이라는 유한값이 된다. 시계 오차뿐 아니라
-	// GC 스톨·컨테이너 프리즈·ApiService 레플리카 간 시계 차이도 함께 덮는다.
+	// 노드 ID가 실제로 다른 프로세스에게 넘어가는 시점은 CleanupExpiredJob이 비트맵 비트를 지울
+	// 때다. 새 소유자는 기동 시점의 로컬 시각을 타임스탬프로 쓰므로, 시계가 서버보다 뒤처져
+	// 있으면 이전 소유자가 이미 쓴 구간을 다시 지나 Snowflake ID가 중복된다. 만료 판단을 로컬
+	// 시각으로 하는 구버전 클라이언트는 뒤처진 만큼 회수 뒤에도 발급을 계속하기도 한다. 회수
+	// 기준 시각을 이만큼 과거로 당겨 그 오차를 흡수한다 — 안전 조건이 "시계 오차 < 이 값"이라는
+	// 유한값이 된다. GC 스톨·컨테이너 프리즈·ApiService 레플리카 간 시계 차이도 함께 덮는다.
 	//
 	// ExpiryIndex의 점수를 미루지 않고 잡의 cutoff만 당기는 이유: ToggleIgnoreExpireAtomic이
 	// IgnoreExpire를 끌 때 저장된 ExpiredAtUtc 원본으로 다시 ZADD하므로, 점수를 밀어두면 그
