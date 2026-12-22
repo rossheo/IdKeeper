@@ -55,7 +55,8 @@ var redis = builder.AddRedis("redis")
 	.WithLifetime(ContainerLifetime.Persistent)
 	.WithComputeEnvironment(composeEnv);
 
-var apiService = builder.AddProject<Projects.IdKeeper_ApiService>("apiservice")
+var apiService = builder.AddDotnetProject(
+	"apiservice", "../IdKeeper.ApiService/IdKeeper.ApiService.csproj")
 	.WithHttpHealthCheck("/health", endpointName: "http")
 	.WithEnvironment("TZ", "Asia/Seoul")
 	.WithReference(redis)
@@ -73,7 +74,8 @@ var snowflakeApiServiceXApiKey =
 			Placeholder = "Enter the X-API-KEY for snowflakeApiService",
 		});
 
-builder.AddProject<Projects.IdKeeper_SnowflakeApiService>("snowflakeapiservice")
+builder.AddDotnetProject(
+	"snowflakeapiservice", "../IdKeeper.SnowflakeApiService/IdKeeper.SnowflakeApiService.csproj")
 	.WithHttpHealthCheck("/health", endpointName: "http")
 	.WithEnvironment("IDKEEPER_APIKEY", snowflakeApiServiceXApiKey)
 	.WithReference(apiService)
@@ -82,7 +84,8 @@ builder.AddProject<Projects.IdKeeper_SnowflakeApiService>("snowflakeapiservice")
 	.WaitFor(seq)
 	.WithComputeEnvironment(composeEnv);
 
-builder.AddProject<Projects.IdKeeper_Web>("web")
+builder.AddDotnetProject(
+	"web", "../IdKeeper.Web/IdKeeper.Web.csproj")
 	.WithExternalHttpEndpoints()
 	.WithHttpHealthCheck("/health", endpointName: "http")
 	.WithEnvironment("TZ", "Asia/Seoul")

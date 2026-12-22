@@ -6,6 +6,7 @@
 
 `docker-compose.yaml`은 `IdKeeper.AppHost`(Aspire)에서 `aspire publish`로 생성한 정적
 산출물이다. AppHost.cs를 바꾸면 아래 명령으로 재생성해야 한다.
+Aspire CLI는 AppHost와 같은 17.x가 필요하다(`aspire update --self`로 업데이트).
 
 ```bash
 aspire publish --apphost IdKeeper.AppHost/IdKeeper.AppHost.csproj -o aspire-output

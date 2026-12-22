@@ -35,6 +35,9 @@ not enumerated here).
 ### NuGet packages (direct references)
 - `Asp.Versioning.Mvc` — <https://www.nuget.org/packages/Asp.Versioning.Mvc>
 - `Asp.Versioning.Mvc.ApiExplorer` — <https://www.nuget.org/packages/Asp.Versioning.Mvc.ApiExplorer>
+- `Aspire.Hosting.AppHost` — <https://www.nuget.org/packages/Aspire.Hosting.AppHost>
+- `Aspire.Hosting.Docker` — <https://www.nuget.org/packages/Aspire.Hosting.Docker>
+- `Aspire.Hosting.Dotnet` — <https://www.nuget.org/packages/Aspire.Hosting.Dotnet>
 - `Aspire.Hosting.Redis` — <https://www.nuget.org/packages/Aspire.Hosting.Redis>
 - `Aspire.Hosting.Seq` — <https://www.nuget.org/packages/Aspire.Hosting.Seq>
 - `Aspire.Seq` — <https://www.nuget.org/packages/Aspire.Seq>
@@ -67,9 +70,6 @@ not enumerated here).
 ### Auto-referenced NuGet packages
 Some SDK tooling adds packages automatically (marked as auto-referenced by the CLI).
 
-- `Aspire.Dashboard.Sdk.win-x64` — <https://www.nuget.org/packages/Aspire.Dashboard.Sdk.win-x64>
-- `Aspire.Hosting.AppHost` — <https://www.nuget.org/packages/Aspire.Hosting.AppHost>
-- `Aspire.Hosting.Orchestration.win-x64` — <https://www.nuget.org/packages/Aspire.Hosting.Orchestration.win-x64>
 - `Microsoft.AspNetCore.App.Internal.Assets` — <https://www.nuget.org/packages/Microsoft.AspNetCore.App.Internal.Assets>
 
 ### Static web assets
