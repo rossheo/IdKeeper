@@ -12,6 +12,7 @@ using IdKeeper.Web.HostedServices;
 using IdKeeper.Web.Jobs;
 using IdKeeper.Web.Settings;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.DataProtection.StackExchangeRedis;
@@ -70,6 +71,7 @@ builder.Services.AddRazorComponents()
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<IdentityRedirectManager>();
 builder.Services.AddScoped<AuthenticationStateProvider, IdentityRevalidatingAuthenticationStateProvider>();
+builder.Services.AddScoped<CircuitHandler, SignedOutCircuitHandler>();
 
 builder.Services.AddAuthentication(options =>
 	{
@@ -101,6 +103,9 @@ builder.Services.AddIdentityCore<IdentityUser>(options =>
 	.AddRoleStore<IdentityRoleStore>()
 	.AddSignInManager()
 	.AddDefaultTokenProviders();
+
+builder.Services.Configure<SecurityStampValidatorOptions>(options =>
+	options.ValidationInterval = IdentityRevalidatingAuthenticationStateProvider.SessionValidationInterval);
 
 builder.Services.AddAuthorization();
 

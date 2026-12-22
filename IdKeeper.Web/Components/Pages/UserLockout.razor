@@ -204,6 +204,12 @@
 			}
 
 			var result = await UserManager.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue);
+			if (result.Succeeded)
+			{
+				// 잠금은 새 로그인만 막으므로, 이미 로그인된 세션도 끊는다. 로그인 실패로 걸리는
+				// 자동 잠금에는 적용하지 않는다(타인이 비밀번호를 틀려 세션을 끊을 수 있게 된다).
+				result = await UserManager.UpdateSecurityStampAsync(user);
+			}
 			if (!result.Succeeded)
 			{
 				var errors = string.Join(", ", result.Errors.Select(e => e.Description));

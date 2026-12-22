@@ -1,5 +1,6 @@
 @rendermode InteractiveServer
 @inject NavigationManager NavigationManager
+@inject AuthenticationStateProvider AuthenticationStateProvider
 @implements IDisposable
 
 <MudNavMenu>
@@ -118,7 +119,19 @@
 	{
 		_currentUrl = NavigationManager.ToBaseRelativePath(NavigationManager.Uri);
 		NavigationManager.LocationChanged += OnLocationChanged;
+		AuthenticationStateProvider.AuthenticationStateChanged += OnAuthenticationStateChanged;
 	}
+
+	// 계정 잠금·역할 변경으로 로그인이 해제되면 열린 화면을 새로고침해 로그인 페이지로 보낸다.
+	private void OnAuthenticationStateChanged(Task<AuthenticationState> task) =>
+		_ = InvokeAsync(async () =>
+		{
+			AuthenticationState state = await task;
+			if (state.User.Identity?.IsAuthenticated != true)
+			{
+				NavigationManager.NavigateTo(NavigationManager.Uri, forceLoad: true);
+			}
+		});
 
 	private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
 	{
@@ -129,5 +142,6 @@
 	public void Dispose()
 	{
 		NavigationManager.LocationChanged -= OnLocationChanged;
+		AuthenticationStateProvider.AuthenticationStateChanged -= OnAuthenticationStateChanged;
 	}
 }

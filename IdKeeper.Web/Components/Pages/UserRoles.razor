@@ -178,9 +178,30 @@
 				return;
 			}
 
-			if (!string.IsNullOrWhiteSpace(_editingRole))
+			if (string.IsNullOrWhiteSpace(_editingRole))
 			{
-				await UserManager.AssignRoleAsync(user, _editingRole!);
+				Snackbar.Add("Role을 선택하세요.", Severity.Warning);
+				return;
+			}
+
+			IList<string> currentRoles = await UserManager.GetRolesAsync(user);
+			if (currentRoles.Count == 1 && currentRoles[0] == _editingRole)
+			{
+				Snackbar.Add("변경된 내용이 없습니다.", Severity.Info);
+				return;
+			}
+
+			IdentityResult result = await UserManager.AssignRoleAsync(user, _editingRole);
+			if (result.Succeeded)
+			{
+				// 로그인된 세션은 이전 역할을 그대로 들고 있으므로 끊어서 다시 로그인하게 한다.
+				result = await UserManager.UpdateSecurityStampAsync(user);
+			}
+			if (!result.Succeeded)
+			{
+				string errors = string.Join(", ", result.Errors.Select(e => e.Description));
+				Snackbar.Add($"저장 실패: {errors}", Severity.Error);
+				return;
 			}
 
 			var item = _items.SingleOrDefault(r => r.UserName == userName);
