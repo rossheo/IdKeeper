@@ -19,7 +19,8 @@ public class RedisBackupJob(
 	RedisBackupScheduleRepository scheduleRepository,
 	RedisBackupDiskGate diskGate,
 	RedisBackupSetting setting,
-	RedisBackupMetadataStore metadataStore)
+	RedisBackupMetadataStore metadataStore,
+	RedisBackupMonitor monitor)
 {
 	public static class FunctionNames
 	{
@@ -35,21 +36,30 @@ public class RedisBackupJob(
 	public async Task RedisBackup(
 		TickerFunctionContext _, CancellationToken cancellationToken)
 	{
-		RedisBackupSchedule schedule = await scheduleRepository.GetAsync(cancellationToken);
-
-		if (!IsDue(schedule.IntervalMinutes))
-		{
-			return;
-		}
-
 		try
 		{
+			RedisBackupSchedule schedule = await scheduleRepository.GetAsync(cancellationToken);
+			if (!IsDue(schedule.IntervalMinutes))
+			{
+				monitor.MarkUpToDate();
+				return;
+			}
+
+			monitor.MarkDue(DateTime.UtcNow);
 			Int32 count = await RunBackupAsync(schedule.RetentionCount, cancellationToken);
+			monitor.MarkUpToDate();
 			logger.LogInformation(
 				"{FunctionName} completed. Exported {Count} keys.", FunctionNames.RedisBackup, count);
 		}
+		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+		{
+			throw;
+		}
 		catch (Exception ex)
 		{
+			// 백업 폴더나 주기 설정을 읽지 못한 경우에도 백업이 멈춘 것이므로 밀린 것으로 기록한다.
+			monitor.MarkDue(DateTime.UtcNow);
+			monitor.MarkFailed(ex.Message);
 			logger.LogError(ex, "Error during {FunctionName}: {Message}",
 				FunctionNames.RedisBackup, ex.Message);
 		}

@@ -75,7 +75,12 @@ Redis는 변경 사항을 AOF로 1초마다 디스크에 기록하므로, 갑자
       - Id 목록 보기, 사용자/역할 관리, 감사 로그
         - 관리자가 계정을 잠그거나 역할을 바꾸면 그 사용자의 기존 로그인 세션도 끊긴다(보통 10초 이내, 최대 약 20초). 로그인 실패로 걸리는 자동 잠금은 기존 세션을 끊지 않는다
         - 잠기지 않은 관리자가 최소 1명은 남아야 하므로, 마지막 관리자는 잠금·역할 변경·계정 삭제가 거부된다
+        - 비밀번호를 잊은 사용자는 관리자가 UserLockout 화면의 [비밀번호 초기화]로 임시 비밀번호를 발급한다(잠금은 풀지 않는다)
+        - 로그인할 수 있는 관리자가 없으면 실행 중인 Web 컨테이너에서 비상용 명령을 쓴다. 임시 비밀번호를 출력하고 잠금도 푼다
+          - Kubernetes: `kubectl exec -n idkeeper deploy/web-deployment -- dotnet IdKeeper.Web.dll reset-password <UserName>`
+          - Docker Compose: `docker compose exec web dotnet IdKeeper.Web.dll reset-password <UserName>`
       - Redis 백업(예약/수동) 관리
+        - 예약 백업이 30분 넘게 밀리면 매시 정각에 Discord로 알린다(성공할 때까지 반복)
   - `IdKeeper.RedisCommon`, `IdKeeper.Common`, `IdKeeper.ServiceDefaults`
     - 서비스 간 공유 Redis 접근/도메인 모델, OpenTelemetry 등 공통 설정
   - `IdKeeper.AppHost`

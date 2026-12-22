@@ -17,6 +17,7 @@ public static class AuditLogAction
 	public const string FeatureSwitchToggled = "FeatureSwitchToggled";
 	public const string UserLockoutSet = "UserLockoutSet";
 	public const string UserLockoutCleared = "UserLockoutCleared";
+	public const string UserPasswordReset = "UserPasswordReset";
 	public const string XApiKeyDescriptionUpdated = "XApiKeyDescriptionUpdated";
 	public const string XApiKeyExpiredUpdated = "XApiKeyExpiredUpdated";
 	public const string XApiWhitelistCreated = "XApiWhitelistCreated";

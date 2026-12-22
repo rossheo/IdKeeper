@@ -9,6 +9,8 @@
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject AuditLogRepository AuditLogRepository
 @inject LastAdministratorGuard LastAdministratorGuard
+@inject IDialogService DialogService
+@inject IJSRuntime JSRuntime
 
 <PageTitle>UserLockout</PageTitle>
 <MudContainer MaxWidth="MaxWidth.False" Class="my-8">
@@ -94,6 +96,15 @@
 								Lockout
 							</MudButton>
 						}
+						<MudButton Variant="Variant.Outlined"
+								   Color="Color.Primary"
+								   Size="Size.Small"
+								   Class="ml-2"
+								   StartIcon="@Icons.Material.Filled.LockReset"
+								   Disabled="@(_processing || context.UserName == _actor)"
+								   OnClick="@(() => ResetPasswordAsync(context.UserName))">
+							비밀번호 초기화
+						</MudButton>
 					</MudTd>
 				</RowTemplate>
 				<NoRecordsContent>
@@ -193,6 +204,91 @@
 		{
 			_processing = false;
 			StateHasChanged();
+		}
+	}
+
+	private async Task ResetPasswordAsync(string userName)
+	{
+		// 자신을 초기화하면 세션이 끊기면서 임시 비밀번호를 보기 전에 화면이 닫힐 수 있다.
+		if (_processing || userName == _actor) return;
+		_processing = true;
+
+		try
+		{
+			bool? confirmed = await DialogService.ShowMessageBoxAsync(
+				"비밀번호 초기화 확인",
+				$"{userName}의 비밀번호를 임시 비밀번호로 바꿉니다. 기존 비밀번호는 쓸 수 없게 되고 " +
+				"로그인된 세션도 끊깁니다. 계속할까요?",
+				yesText: "초기화",
+				cancelText: "취소");
+			if (confirmed != true)
+			{
+				return;
+			}
+
+			var user = await UserManager.FindByNameAsync(userName);
+			if (user is null)
+			{
+				Snackbar.Add("대상을 찾을 수 없습니다.", Severity.Error);
+				return;
+			}
+
+			string password = TemporaryPassword.Generate();
+			// 잠금은 풀지 않는다. 관리자가 일부러 잠근 계정일 수 있어 Lockout Clear로 따로 푼다.
+			IdentityResult result = await UserManager.ResetPasswordAsync(user, password, clearLockout: false);
+			if (!result.Succeeded)
+			{
+				var errors = string.Join(", ", result.Errors.Select(e => e.Description));
+				Snackbar.Add($"비밀번호 초기화 실패: {errors}", Severity.Error);
+				return;
+			}
+
+			// 비밀번호는 이미 바뀌었으므로, 감사 로그 기록에 실패해도 임시 비밀번호는 보여 준다.
+			try
+			{
+				await AuditLogRepository.AppendAsync(
+					AuditLogAction.UserPasswordReset, _actor, requester: userName);
+			}
+			catch (Exception ex)
+			{
+				Snackbar.Add($"감사 로그 기록 실패: {ex.Message}", Severity.Warning);
+			}
+
+			await ShowTemporaryPasswordAsync(userName, password);
+		}
+		catch (Exception ex)
+		{
+			Snackbar.Add($"오류: {ex.Message}", Severity.Error);
+		}
+		finally
+		{
+			_processing = false;
+			StateHasChanged();
+		}
+	}
+
+	// 다시 볼 수 없는 값이므로, 복사해도 창을 유지하고 [닫기]를 눌러야만 닫는다.
+	private async Task ShowTemporaryPasswordAsync(string userName, string password)
+	{
+		MarkupString message = new(
+			$"<p>{WebUtility.HtmlEncode(userName)}의 임시 비밀번호입니다. 닫으면 다시 볼 수 없습니다.</p>" +
+			$"<p style=\"font-family: monospace; font-size: 1.25rem; user-select: all;\">{password}</p>" +
+			"<p>사용자에게 전달하고, 로그인한 뒤 바로 비밀번호를 바꾸도록 안내하세요. " +
+			"계정이 잠겨 있으면 Lockout Clear도 눌러야 로그인할 수 있습니다.</p>");
+		DialogOptions options = new() { BackdropClick = false, CloseOnEscapeKey = false };
+
+		while (await DialogService.ShowMessageBoxAsync(
+			"임시 비밀번호", message, yesText: "복사", cancelText: "닫기", options: options) == true)
+		{
+			try
+			{
+				await JSRuntime.InvokeVoidAsync("clipboardCopy.copyText", password);
+				Snackbar.Add("임시 비밀번호를 복사했습니다.", Severity.Info);
+			}
+			catch (JSException)
+			{
+				Snackbar.Add("복사하지 못했습니다. 화면의 비밀번호를 직접 복사하세요.", Severity.Warning);
+			}
 		}
 	}
 

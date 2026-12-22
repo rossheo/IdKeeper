@@ -54,7 +54,12 @@ jobs:
           # 태그마다 별도로 publish한다 — ContainerImageTag(단수)만 신뢰할 수 있게 동작하는 것을
           # 확인했고(복수형 ContainerImageTags는 CLI에서 세미콜론 구분자 처리가 불안정했다),
           # latest는 최신 배포를 가리키고 버전 태그는 특정 빌드로 롤백할 수 있게 한다.
-          for TAG in latest "$VERSION"; do
+          # latest는 main에서만 옮긴다 — 예전 커밋에 v* 태그를 달아도 이전 버전으로 돌아가지 않는다.
+          TAGS="$VERSION"
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            TAGS="$TAGS latest"
+          fi
+          for TAG in $TAGS; do
             dotnet publish "${{ matrix.project }}" \
               -c Release --os linux --arch x64 \
               -t:PublishContainer \

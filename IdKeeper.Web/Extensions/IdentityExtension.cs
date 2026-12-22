@@ -30,6 +30,27 @@ public static class IdentityExtension
 		return result;
 	}
 
+	/// <summary>
+	/// 비밀번호를 바꾸고 기존 로그인 세션을 끊는다. 비밀번호와 SecurityStamp를 한 번에 저장하므로
+	/// 비밀번호만 바뀌고 세션이 남는 중간 상태가 없다.
+	/// </summary>
+	/// <param name="clearLockout">잠금도 함께 푼다.</param>
+	public static Task<IdentityResult> ResetPasswordAsync(
+		this UserManager<IdentityUser> userManager,
+		IdentityUser user,
+		string password,
+		bool clearLockout) =>
+		userManager.UpdateWithRetryAsync(user, u =>
+		{
+			u.PasswordHash = userManager.PasswordHasher.HashPassword(u, password);
+			if (clearLockout)
+			{
+				u.LockoutEnd = null;
+				u.AccessFailedCount = 0;
+			}
+			return userManager.UpdateSecurityStampAsync(u);
+		});
+
 	private static bool IsConcurrencyFailure(IdentityResult result) =>
 		result.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.ConcurrencyFailure));
 
