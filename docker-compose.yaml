@@ -13,6 +13,7 @@ services:
         read_only: false
     networks:
       - "aspire"
+    restart: "unless-stopped"
   redis:
     image: "docker.io/library/redis:7-alpine"
     command:
@@ -31,6 +32,7 @@ services:
         read_only: false
     networks:
       - "aspire"
+    restart: "unless-stopped"
   apiservice:
     image: "${APISERVICE_IMAGE}"
     environment:
@@ -56,6 +58,7 @@ services:
         condition: "service_started"
     networks:
       - "aspire"
+    restart: "unless-stopped"
   snowflakeapiservice:
     image: "${SNOWFLAKEAPISERVICE_IMAGE}"
     environment:
@@ -79,6 +82,7 @@ services:
         condition: "service_started"
     networks:
       - "aspire"
+    restart: "unless-stopped"
   web:
     image: "${WEB_IMAGE}"
     environment:
@@ -117,6 +121,7 @@ services:
         condition: "service_completed_successfully"
     networks:
       - "aspire"
+    restart: "unless-stopped"
   redis-backup-data-init:
     image: "busybox:latest"
     command:

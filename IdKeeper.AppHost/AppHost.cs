@@ -15,6 +15,13 @@ var composeEnv = builder.AddDockerComposeEnvironment("idkeeper")
 	// 섹션에 선언되지 않아 `docker compose up`이 "undefined volume"으로 실패한다.
 	.ConfigureComposeFile(file =>
 	{
+		// Compose의 기본값은 "재시작 안 함"이라, 프로세스가 죽거나 서버가 재부팅되면 멈춘 채로 남는다.
+		// 직접 멈춘 컨테이너는 다시 켜지 않도록 always 대신 unless-stopped를 쓴다.
+		foreach (Service service in file.Services.Values)
+		{
+			service.Restart = "unless-stopped";
+		}
+
 		file.AddVolume(new Volume
 		{
 			Name = "redis-backup-data",

@@ -22,6 +22,9 @@ cp .env.example .env
 docker compose up -d
 ```
 
+컨테이너가 비정상 종료되거나 서버가 재부팅되면 자동으로 다시 시작한다. 직접 멈춘 컨테이너는
+다시 켜지 않는다.
+
 Redis는 변경 사항을 AOF로 1초마다 디스크에 기록하므로, 갑자기 종료돼도 최근 1초 정도의 변경만
 잃는다. AOF 없이 운영하던 `redis-data` 볼륨은 처음 시작할 때 `dump.rdb`에서 자동으로 옮긴다.
 이전 버전의 `docker-compose.yaml`로 되돌렸다가 다시 올릴 때는 볼륨의 `appendonlydir`을 먼저
