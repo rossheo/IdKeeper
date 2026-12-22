@@ -1,12 +1,14 @@
 @page "/userroles"
 @rendermode InteractiveServer
 @attribute [Authorize(Roles = $"{Role.Administrator}")]
+@using IdKeeper.Web.Components.Account
 
 @inject IdentityUserStore UserStore
 @inject ISnackbar Snackbar
 @inject UserManager<IdentityUser> UserManager
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject AuditLogRepository AuditLogRepository
+@inject LastAdministratorGuard LastAdministratorGuard
 
 <PageTitle>UserRoles</PageTitle>
 <MudContainer MaxWidth="MaxWidth.False" Class="my-8">
@@ -192,12 +194,17 @@
 			}
 
 			string newRole = _editingRole;
-			IdentityResult result = await UserManager.UpdateWithRetryAsync(user, async u =>
+			Task<IdentityResult> ChangeRoleAsync() => UserManager.UpdateWithRetryAsync(user, async u =>
 			{
 				// 로그인된 세션은 이전 역할을 그대로 들고 있으므로 끊어서 다시 로그인하게 한다.
 				IdentityResult assigned = await UserManager.AssignRoleAsync(u, newRole);
 				return assigned.Succeeded ? await UserManager.UpdateSecurityStampAsync(u) : assigned;
 			});
+
+			// 관리자로 바꾸는 것은 관리자를 없애지 않으므로 확인하지 않는다.
+			IdentityResult result = newRole == Role.Administrator
+				? await ChangeRoleAsync()
+				: await LastAdministratorGuard.ExecuteAsync(UserManager, user, ChangeRoleAsync);
 			if (!result.Succeeded)
 			{
 				string errors = string.Join(", ", result.Errors.Select(e => e.Description));

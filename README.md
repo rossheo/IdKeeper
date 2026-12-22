@@ -63,6 +63,7 @@ docker compose up -d
         - CIDR과 DDNS 호스트명이 하나도 없으면 모든 IP를 허용한다. 하나라도 있으면 DNS 해석에 실패해도 제한을 유지한다
       - Id 목록 보기, 사용자/역할 관리, 감사 로그
         - 관리자가 계정을 잠그거나 역할을 바꾸면 그 사용자의 기존 로그인 세션도 끊긴다(보통 10초 이내, 최대 약 20초). 로그인 실패로 걸리는 자동 잠금은 기존 세션을 끊지 않는다
+        - 잠기지 않은 관리자가 최소 1명은 남아야 하므로, 마지막 관리자는 잠금·역할 변경·계정 삭제가 거부된다
       - Redis 백업(예약/수동) 관리
   - `IdKeeper.RedisCommon`, `IdKeeper.Common`, `IdKeeper.ServiceDefaults`
     - 서비스 간 공유 Redis 접근/도메인 모델, OpenTelemetry 등 공통 설정

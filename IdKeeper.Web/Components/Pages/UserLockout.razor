@@ -1,12 +1,14 @@
 @page "/userlockout"
 @rendermode InteractiveServer
 @attribute [Authorize(Roles = $"{Role.Administrator}")]
+@using IdKeeper.Web.Components.Account
 
 @inject IdentityUserStore UserStore
 @inject ISnackbar Snackbar
 @inject UserManager<IdentityUser> UserManager
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject AuditLogRepository AuditLogRepository
+@inject LastAdministratorGuard LastAdministratorGuard
 
 <PageTitle>UserLockout</PageTitle>
 <MudContainer MaxWidth="MaxWidth.False" Class="my-8">
@@ -206,13 +208,15 @@
 				return;
 			}
 
-			var result = await UserManager.UpdateWithRetryAsync(user, async u =>
+			Task<IdentityResult> LockAsync() => UserManager.UpdateWithRetryAsync(user, async u =>
 			{
 				// 잠금은 새 로그인만 막으므로, 이미 로그인된 세션도 끊는다. 로그인 실패로 걸리는
 				// 자동 잠금에는 적용하지 않는다(타인이 비밀번호를 틀려 세션을 끊을 수 있게 된다).
 				IdentityResult locked = await UserManager.SetLockoutEndDateAsync(u, DateTimeOffset.MaxValue);
 				return locked.Succeeded ? await UserManager.UpdateSecurityStampAsync(u) : locked;
 			});
+
+			IdentityResult result = await LastAdministratorGuard.ExecuteAsync(UserManager, user, LockAsync);
 			if (!result.Succeeded)
 			{
 				var errors = string.Join(", ", result.Errors.Select(e => e.Description));
