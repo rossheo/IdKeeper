@@ -10,5 +10,7 @@ namespace IdKeeper.Database.Redis.Backup;
 /// <param name="SkippedAllocationCount">
 /// 대상에 이미 노드 Id 할당이 있어 복원하지 않은 할당 데이터 키 수.
 /// </param>
+/// <param name="SkippedForeignCount">IdKeeper/로 시작하지 않아 건너뛴 키 수.</param>
 public sealed record RedisImportResult(
-	Int32 ImportedCount, Int32 DeletedCount, Int32 RestoredAllocationCount, Int32 SkippedAllocationCount);
+	Int32 ImportedCount, Int32 DeletedCount, Int32 RestoredAllocationCount, Int32 SkippedAllocationCount,
+	Int32 SkippedForeignCount);

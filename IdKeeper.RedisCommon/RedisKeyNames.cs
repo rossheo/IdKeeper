@@ -150,6 +150,9 @@ public static class RedisKeyNames
 		public static string DiscordConfiguredUserIds => $"IdKeeper/CredentialSettings/{Tag}/DiscordConfiguredUserIds";
 	}
 
+	/// <summary>이 리포지토리의 모든 키가 갖는 프리픽스.</summary>
+	public const string KeyPrefix = "IdKeeper/";
+
 	/// <summary>export/import 도구가 이 리포지토리(공유 Redis 인스턴스)에 속한 모든 키를 한정하는 패턴.</summary>
-	public const string AllKeysPattern = "IdKeeper/*";
+	public const string AllKeysPattern = $"{KeyPrefix}*";
 }

@@ -556,16 +556,38 @@
 
 		try
 		{
-			await using Stream stream = openStream();
-			RedisImportResult result = await RedisBackupService.ImportAsync(
-				stream, purge,
-				async token => preImportBackup = await RedisBackupJob.RunPreImportBackupAsync(token));
+			async Task<RedisImportResult> ImportAsync(RedisForeignKeyHandling handling)
+			{
+				await using Stream stream = openStream();
+				return await RedisBackupService.ImportAsync(
+					stream, purge,
+					async token => preImportBackup = await RedisBackupJob.RunPreImportBackupAsync(token),
+					handling);
+			}
+
+			string foreignKeyDetail = "none";
+			RedisImportResult result;
+			try
+			{
+				result = await ImportAsync(RedisForeignKeyHandling.Reject);
+			}
+			catch (RedisForeignKeyException ex)
+			{
+				RedisForeignKeyHandling? handling = await SelectForeignKeyHandlingAsync(ex);
+				if (handling is null)
+				{
+					Snackbar.Add("가져오기를 취소했습니다. 기존 데이터는 바뀌지 않았습니다.", Severity.Info);
+					return false;
+				}
+				foreignKeyDetail = $"{handling}({ex.ForeignKeyCount})";
+				result = await ImportAsync(handling.Value);
+			}
 
 			await AuditLogRepository.AppendAsync(
 				AuditLogAction.RedisBackupImported, _actor,
 				detail: $"{auditSource}, {result.ImportedCount} keys, purge={purge}, " +
 					$"deleted={result.DeletedCount}, restoredAllocation={result.RestoredAllocationCount}, " +
-					$"skippedAllocation={result.SkippedAllocationCount}, " +
+					$"skippedAllocation={result.SkippedAllocationCount}, foreignKeys={foreignKeyDetail}, " +
 					$"backup={preImportBackup ?? "none"}");
 
 			string summary = $"가져오기 완료: {result.ImportedCount}개 키.";
@@ -576,6 +598,10 @@
 			if (result.SkippedAllocationCount > 0)
 			{
 				summary += $" 노드 Id 할당 데이터 {result.SkippedAllocationCount}개는 현재 상태를 유지했습니다.";
+			}
+			if (result.SkippedForeignCount > 0)
+			{
+				summary += $" {RedisKeyNames.KeyPrefix} 이외의 키 {result.SkippedForeignCount}개는 건너뛰었습니다.";
 			}
 			Snackbar.Add(summary, Severity.Success);
 			if (result.RestoredAllocationCount > 0)
@@ -600,6 +626,35 @@
 			await RefreshScheduledBackupsAsync();
 			StateHasChanged();
 		}
+	}
+
+	private async Task<RedisForeignKeyHandling?> SelectForeignKeyHandlingAsync(RedisForeignKeyException conflict)
+	{
+		string samples = string.Join(", ", conflict.SampleKeys);
+		if (conflict.ForeignKeyCount > conflict.SampleKeys.Count)
+		{
+			samples += " 등";
+		}
+
+		string message =
+			$"파일에 {RedisKeyNames.KeyPrefix}로 시작하지 않는 외부 키가 {conflict.ForeignKeyCount}개 있습니다({samples}). " +
+			"다른 서비스의 데이터일 수 있습니다. 모두 강제로 가져오면 현재 Redis에 이미 있는 " +
+			$"{conflict.OverwriteCount}개를 덮어쓰며, 이 키들은 자동 백업에 포함되지 않아 되돌릴 수 없습니다. " +
+			"어떻게 진행할까요?";
+
+		bool? selected = await DialogService.ShowMessageBoxAsync(
+			$"{RedisKeyNames.KeyPrefix} 이외의 키 발견",
+			message,
+			yesText: "외부 키 빼고 가져오기",
+			noText: "모두 강제로 가져오기",
+			cancelText: "취소");
+
+		return selected switch
+		{
+			true => RedisForeignKeyHandling.Skip,
+			false => RedisForeignKeyHandling.Import,
+			null => null,
+		};
 	}
 
 	private bool CanMigrate =>

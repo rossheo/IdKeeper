@@ -14,6 +14,7 @@ namespace IdKeeper.Database.Redis.Backup;
 public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 {
 	private const Int32 ScanPageSize = 500;
+	private const Int32 ForeignKeySampleCount = 5;
 	private static readonly TimeSpan ProbeTtl = TimeSpan.FromMinutes(1);
 
 	/// <summary>
@@ -75,6 +76,9 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 	/// 무관하게 현재 상태를 유지한다. 과거 비트맵으로 되돌리면 사용 중인 노드 Id가 빈 것으로
 	/// 보여 다른 프로세스에 재할당되고 Snowflake Id가 중복된다. 할당이 전혀 없는 Redis(재해
 	/// 복구, 새 환경)에만 파일의 할당 데이터를 복원한다.
+	///
+	/// 내보내기는 IdKeeper/* 키만 담으므로, 그 외의 키가 있는 파일은 기본으로 거부한다. 그대로
+	/// 복원하면 같은 Redis를 함께 쓰는 다른 서비스의 데이터를 덮어쓸 수 있다.
 	/// </summary>
 	/// <param name="input">두 번 읽으므로 Seek 가능한 스트림이어야 한다.</param>
 	/// <param name="purge">파일에 없는 기존 키를 삭제할지 여부.</param>
@@ -82,9 +86,12 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 	/// 검증을 통과한 뒤 첫 쓰기 직전에 호출된다(기존 키가 있을 때만). 예외를 던지면 아무것도
 	/// 바꾸지 않고 중단한다. 백업 없이 진행하려면 null을 명시한다.
 	/// </param>
+	/// <param name="foreignKeyHandling">IdKeeper/로 시작하지 않는 키의 처리 방법.</param>
 	/// <param name="cancellationToken">취소 토큰.</param>
+	/// <exception cref="RedisForeignKeyException">외부 키가 있어 쓰기 전에 중단했다.</exception>
 	public async Task<RedisImportResult> ImportAsync(
 		Stream input, bool purge, Func<CancellationToken, Task>? backupBeforeWriteAsync,
+		RedisForeignKeyHandling foreignKeyHandling = RedisForeignKeyHandling.Reject,
 		CancellationToken cancellationToken = default)
 	{
 		if (!input.CanSeek)
@@ -94,7 +101,7 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 
 		Int64 startPosition = input.Position;
 		(HashSet<string> fileKeys, List<BackupEntry> allocationEntries) =
-			await ValidateAsync(input, cancellationToken);
+			await ValidateAsync(input, foreignKeyHandling, cancellationToken);
 
 		List<RedisKey> existingKeys = [];
 		await foreach (RedisKey key in EnumerateKeysAsync(cancellationToken))
@@ -109,6 +116,7 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 
 		IDatabase db = multiplexer.GetDatabase();
 		Int32 importedCount = 0;
+		Int32 skippedForeignCount = 0;
 
 		// 확인과 복원 사이에 새 할당이 끼어들 틈을 줄이려고 할당 데이터를 가장 먼저,
 		// 그중에서도 할당 여부를 결정하는 비트맵부터 복원한다.
@@ -126,7 +134,11 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 		input.Position = startPosition;
 		await foreach ((Int32 _, BackupEntry entry) in ReadEntriesAsync(input, cancellationToken))
 		{
-			if (!IsAllocationKey(entry.Key))
+			if (foreignKeyHandling != RedisForeignKeyHandling.Import && IsForeignKey(entry.Key))
+			{
+				++skippedForeignCount;
+			}
+			else if (!IsAllocationKey(entry.Key))
 			{
 				await RestoreAsync(db, entry.Key, entry.TtlMs, entry.Payload);
 				++importedCount;
@@ -149,8 +161,12 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 		return new RedisImportResult(
 			importedCount, deletedCount,
 			RestoredAllocationCount: keepCurrentAllocations ? 0 : allocationEntries.Count,
-			SkippedAllocationCount: keepCurrentAllocations ? allocationEntries.Count : 0);
+			SkippedAllocationCount: keepCurrentAllocations ? allocationEntries.Count : 0,
+			SkippedForeignCount: skippedForeignCount);
 	}
+
+	private static bool IsForeignKey(string key) =>
+		!key.StartsWith(RedisKeyNames.KeyPrefix, StringComparison.Ordinal);
 
 	private static bool IsAllocationKey(string key) =>
 		key.StartsWith(RedisKeyNames.AllocatedId.EntryPrefix, StringComparison.Ordinal);
@@ -160,17 +176,28 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 	/// 체크섬과 RDB 버전을 Redis만 판정할 수 있어, 임시 키에 실제로 RESTORE해 본다.
 	/// </summary>
 	private async Task<(HashSet<string> Keys, List<BackupEntry> AllocationEntries)> ValidateAsync(
-		Stream input, CancellationToken cancellationToken)
+		Stream input, RedisForeignKeyHandling foreignKeyHandling, CancellationToken cancellationToken)
 	{
 		IDatabase db = multiplexer.GetDatabase();
 		string probeKey = RedisKeyNames.RedisBackupProbe.Import(Guid.NewGuid());
 		HashSet<string> keys = new(StringComparer.Ordinal);
+		HashSet<string> foreignKeys = new(StringComparer.Ordinal);
 		List<BackupEntry> allocationEntries = [];
 
 		try
 		{
 			await foreach ((Int32 lineNumber, BackupEntry entry) in ReadEntriesAsync(input, cancellationToken))
 			{
+				bool isForeignKey = IsForeignKey(entry.Key);
+				if (isForeignKey)
+				{
+					foreignKeys.Add(entry.Key);
+					if (foreignKeyHandling != RedisForeignKeyHandling.Import)
+					{
+						continue;
+					}
+				}
+
 				try
 				{
 					await RestoreAsync(db, probeKey, (Int64)ProbeTtl.TotalMilliseconds, entry.Payload);
@@ -181,7 +208,10 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 						$"{lineNumber}번째 줄의 키({entry.Key})를 이 Redis에 복원할 수 없습니다: {ex.Message}", ex);
 				}
 
-				keys.Add(entry.Key);
+				if (!isForeignKey)
+				{
+					keys.Add(entry.Key);
+				}
 				if (IsAllocationKey(entry.Key))
 				{
 					allocationEntries.Add(entry);
@@ -195,7 +225,16 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 
 		if (keys.Count == 0)
 		{
-			throw new InvalidDataException("백업 파일에 키가 하나도 없습니다.");
+			// 외부 키만 있는 파일을 purge로 가져오면 IdKeeper 데이터가 전부 지워지므로 항상 거부한다.
+			throw new InvalidDataException(
+				$"백업 파일에 {RedisKeyNames.KeyPrefix}로 시작하는 키가 하나도 없습니다.");
+		}
+
+		if (foreignKeys.Count > 0 && foreignKeyHandling == RedisForeignKeyHandling.Reject)
+		{
+			bool[] exists = await Task.WhenAll(foreignKeys.Select(key => db.KeyExistsAsync(key)));
+			throw new RedisForeignKeyException(
+				foreignKeys.Count, exists.Count(e => e), [.. foreignKeys.Take(ForeignKeySampleCount)]);
 		}
 		return (keys, allocationEntries);
 	}
