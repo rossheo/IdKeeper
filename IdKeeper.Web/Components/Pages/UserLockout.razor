@@ -165,7 +165,11 @@
 				return;
 			}
 
-			var result = await UserManager.SetLockoutEndDateAsync(user, null);
+			var result = await UserManager.UpdateWithRetryAsync(user, async u =>
+			{
+				IdentityResult cleared = await UserManager.SetLockoutEndDateAsync(u, null);
+				return cleared.Succeeded ? await UserManager.ResetAccessFailedCountAsync(u) : cleared;
+			});
 			if (!result.Succeeded)
 			{
 				var errors = string.Join(", ", result.Errors.Select(e => e.Description));
@@ -173,7 +177,6 @@
 				return;
 			}
 
-			await UserManager.ResetAccessFailedCountAsync(user);
 			await AuditLogRepository.AppendAsync(AuditLogAction.UserLockoutCleared, _actor, requester: userName);
 			await LoadUsersAsync();
 			Snackbar.Add($"Lockout 해제 완료: {userName}", Severity.Success);
@@ -203,13 +206,13 @@
 				return;
 			}
 
-			var result = await UserManager.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue);
-			if (result.Succeeded)
+			var result = await UserManager.UpdateWithRetryAsync(user, async u =>
 			{
 				// 잠금은 새 로그인만 막으므로, 이미 로그인된 세션도 끊는다. 로그인 실패로 걸리는
 				// 자동 잠금에는 적용하지 않는다(타인이 비밀번호를 틀려 세션을 끊을 수 있게 된다).
-				result = await UserManager.UpdateSecurityStampAsync(user);
-			}
+				IdentityResult locked = await UserManager.SetLockoutEndDateAsync(u, DateTimeOffset.MaxValue);
+				return locked.Succeeded ? await UserManager.UpdateSecurityStampAsync(u) : locked;
+			});
 			if (!result.Succeeded)
 			{
 				var errors = string.Join(", ", result.Errors.Select(e => e.Description));

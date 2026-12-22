@@ -191,12 +191,13 @@
 				return;
 			}
 
-			IdentityResult result = await UserManager.AssignRoleAsync(user, _editingRole);
-			if (result.Succeeded)
+			string newRole = _editingRole;
+			IdentityResult result = await UserManager.UpdateWithRetryAsync(user, async u =>
 			{
 				// 로그인된 세션은 이전 역할을 그대로 들고 있으므로 끊어서 다시 로그인하게 한다.
-				result = await UserManager.UpdateSecurityStampAsync(user);
-			}
+				IdentityResult assigned = await UserManager.AssignRoleAsync(u, newRole);
+				return assigned.Succeeded ? await UserManager.UpdateSecurityStampAsync(u) : assigned;
+			});
 			if (!result.Succeeded)
 			{
 				string errors = string.Join(", ", result.Errors.Select(e => e.Description));

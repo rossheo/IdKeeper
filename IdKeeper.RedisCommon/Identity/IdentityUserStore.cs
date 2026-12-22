@@ -63,7 +63,7 @@ public sealed class IdentityUserStore(IConnectionMultiplexer multiplexer, LuaScr
 			user.Id,
 			user.NormalizedUserName ?? string.Empty,
 			user.NormalizedEmail ?? string.Empty,
-			.. ToHashPairs(user),
+			.. ToHashPairs(user, user.ConcurrencyStamp),
 		];
 
 		try
@@ -90,24 +90,58 @@ public sealed class IdentityUserStore(IConnectionMultiplexer multiplexer, LuaScr
 		}
 	}
 
+	/// <summary>
+	/// 읽은 뒤 다른 저장이 끼어들었으면(ConcurrencyStamp 불일치) 덮어쓰지 않고 ConcurrencyFailure를 돌려준다.
+	/// 사용자 전체를 한 번에 쓰므로, 이 검사가 없으면 로그인 실패 횟수 저장이 관리자 잠금을 지울 수 있다.
+	/// </summary>
 	public async Task<IdentityResult> UpdateAsync(IdentityUser user, CancellationToken cancellationToken)
 	{
 		RedisKey entryKey = RedisKeyNames.Identity.User(user.Id);
-		HashEntry[] existing = await Db.HashGetAllAsync(entryKey);
-		if (existing.Length == 0)
+		RedisValue[] current = await Db.HashGetAsync(
+			entryKey, ["ConcurrencyStamp", "NormalizedUserName", "NormalizedEmail"]);
+
+		// 기존 인덱스 이름을 이 해시에서 읽으므로 같은 버전인지 먼저 확인한다. 이후의 변경은 스크립트가 잡는다.
+		string expectedStamp = user.ConcurrencyStamp ?? string.Empty;
+		if (((string?)current[0] ?? string.Empty) != expectedStamp)
 		{
-			return IdentityResult.Failed(new IdentityError { Code = "NotFound", Description = "User not found." });
+			return await Db.KeyExistsAsync(entryKey) ? ConcurrencyFailure() : UserNotFound();
 		}
 
-		Dictionary<string, string> fields = existing.ToDictionary(e => (string)e.Name!, e => (string)e.Value!);
-		string? oldNormalizedUserName = fields.GetValueOrDefault("NormalizedUserName");
-		string? oldNormalizedEmail = fields.GetValueOrDefault("NormalizedEmail");
+		RedisKey[] keys =
+		[
+			entryKey,
+			RedisKeyNames.Identity.UserByNormalizedUserName(user.NormalizedUserName ?? string.Empty),
+			RedisKeyNames.Identity.UserByNormalizedEmail(user.NormalizedEmail ?? string.Empty),
+			RedisKeyNames.Identity.UserByNormalizedUserName((string?)current[1] ?? string.Empty),
+			RedisKeyNames.Identity.UserByNormalizedEmail((string?)current[2] ?? string.Empty),
+		];
 
-		bool userNameChanged = oldNormalizedUserName != (user.NormalizedUserName ?? string.Empty);
-		bool emailChanged = oldNormalizedEmail != (user.NormalizedEmail ?? string.Empty);
+		string newStamp = Guid.NewGuid().ToString();
+		RedisValue[] values =
+		[
+			user.Id,
+			expectedStamp,
+			user.NormalizedUserName ?? string.Empty,
+			user.NormalizedEmail ?? string.Empty,
+			.. ToHashPairs(user, newStamp),
+		];
 
-		if (userNameChanged && !string.IsNullOrEmpty(user.NormalizedUserName) &&
-			await Db.KeyExistsAsync(RedisKeyNames.Identity.UserByNormalizedUserName(user.NormalizedUserName)))
+		try
+		{
+			await Db.ScriptEvaluateAsync(
+				scripts.Load("UpdateIdentityUserAtomic"), keys, values).WaitAsync(cancellationToken);
+			user.ConcurrencyStamp = newStamp;
+			return IdentityResult.Success;
+		}
+		catch (RedisServerException ex) when (ex.Message.Contains("NOT_FOUND"))
+		{
+			return UserNotFound();
+		}
+		catch (RedisServerException ex) when (ex.Message.Contains("CONCURRENCY_FAILURE"))
+		{
+			return ConcurrencyFailure();
+		}
+		catch (RedisServerException ex) when (ex.Message.Contains("DUPLICATE_USERNAME"))
 		{
 			return IdentityResult.Failed(new IdentityError
 			{
@@ -115,9 +149,7 @@ public sealed class IdentityUserStore(IConnectionMultiplexer multiplexer, LuaScr
 				Description = $"UserName '{user.UserName}' is already taken.",
 			});
 		}
-
-		if (emailChanged && !string.IsNullOrEmpty(user.NormalizedEmail) &&
-			await Db.KeyExistsAsync(RedisKeyNames.Identity.UserByNormalizedEmail(user.NormalizedEmail)))
+		catch (RedisServerException ex) when (ex.Message.Contains("DUPLICATE_EMAIL"))
 		{
 			return IdentityResult.Failed(new IdentityError
 			{
@@ -125,36 +157,13 @@ public sealed class IdentityUserStore(IConnectionMultiplexer multiplexer, LuaScr
 				Description = $"Email '{user.Email}' is already taken.",
 			});
 		}
-
-		await Db.HashSetAsync(entryKey, ToHashEntries(user));
-
-		if (userNameChanged)
-		{
-			if (!string.IsNullOrEmpty(oldNormalizedUserName))
-			{
-				await Db.KeyDeleteAsync(RedisKeyNames.Identity.UserByNormalizedUserName(oldNormalizedUserName));
-			}
-			if (!string.IsNullOrEmpty(user.NormalizedUserName))
-			{
-				await Db.StringSetAsync(
-					RedisKeyNames.Identity.UserByNormalizedUserName(user.NormalizedUserName), user.Id);
-			}
-		}
-
-		if (emailChanged)
-		{
-			if (!string.IsNullOrEmpty(oldNormalizedEmail))
-			{
-				await Db.KeyDeleteAsync(RedisKeyNames.Identity.UserByNormalizedEmail(oldNormalizedEmail));
-			}
-			if (!string.IsNullOrEmpty(user.NormalizedEmail))
-			{
-				await Db.StringSetAsync(RedisKeyNames.Identity.UserByNormalizedEmail(user.NormalizedEmail), user.Id);
-			}
-		}
-
-		return IdentityResult.Success;
 	}
+
+	private static IdentityResult UserNotFound() =>
+		IdentityResult.Failed(new IdentityError { Code = "NotFound", Description = "User not found." });
+
+	private static IdentityResult ConcurrencyFailure() =>
+		IdentityResult.Failed(new IdentityErrorDescriber().ConcurrencyFailure());
 
 	public async Task<IdentityResult> DeleteAsync(IdentityUser user, CancellationToken cancellationToken)
 	{
@@ -391,7 +400,7 @@ public sealed class IdentityUserStore(IConnectionMultiplexer multiplexer, LuaScr
 		};
 	}
 
-	private static RedisValue[] ToHashPairs(IdentityUser user) =>
+	private static RedisValue[] ToHashPairs(IdentityUser user, string? concurrencyStamp) =>
 	[
 		"UserName", user.UserName ?? string.Empty,
 		"NormalizedUserName", user.NormalizedUserName ?? string.Empty,
@@ -400,20 +409,9 @@ public sealed class IdentityUserStore(IConnectionMultiplexer multiplexer, LuaScr
 		"EmailConfirmed", user.EmailConfirmed ? "1" : "0",
 		"PasswordHash", user.PasswordHash ?? string.Empty,
 		"SecurityStamp", user.SecurityStamp ?? string.Empty,
-		"ConcurrencyStamp", user.ConcurrencyStamp ?? string.Empty,
+		"ConcurrencyStamp", concurrencyStamp ?? string.Empty,
 		"LockoutEnd", user.LockoutEnd?.ToUnixTimeSeconds().ToString() ?? string.Empty,
 		"LockoutEnabled", user.LockoutEnabled ? "1" : "0",
 		"AccessFailedCount", user.AccessFailedCount.ToString(),
 	];
-
-	private static HashEntry[] ToHashEntries(IdentityUser user)
-	{
-		RedisValue[] pairs = ToHashPairs(user);
-		HashEntry[] entries = new HashEntry[pairs.Length / 2];
-		for (Int32 i = 0; i < entries.Length; ++i)
-		{
-			entries[i] = new HashEntry(pairs[i * 2], pairs[(i * 2) + 1]);
-		}
-		return entries;
-	}
 }
