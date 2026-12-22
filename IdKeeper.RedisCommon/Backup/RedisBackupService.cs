@@ -313,6 +313,9 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 	/// RDB 버전 12는 7.0 이하가 거부) 타입별 네이티브 커맨드(GET/HGETALL/SMEMBERS/
 	/// ZRANGE/LRANGE → SET/HSET/SADD/ZADD/RPUSH)로 값을 그대로 읽고 쓴다.
 	///
+	/// purge가 아니면 이름이 같은 키는 병합한다. 문자열은 덮어쓰고, 해시는 같은 필드만 덮어쓰며,
+	/// 집합·정렬 집합·목록은 대상에 없는 항목을 추가한다.
+	///
 	/// 대상에 노드 Id 할당이 있으면 purge나 force 없이는 거부한다. force는 두 할당 상태를 합친다.
 	/// 대상에만 있는 할당은 유지하고, 양쪽에서 쓰는 번호는 원본의 할당으로 바꾼다.
 	/// </summary>
@@ -413,7 +416,11 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 					break;
 
 				case RedisType.List:
-					RedisValue[] list = await sourceDb.ListRangeAsync(key, 0, -1);
+					// 대상에 이미 있는 항목은 다시 추가하지 않는다. Data Protection 키 목록에 같은 키가 두 번
+					// 들어가면 대상의 Web이 쿠키와 웹훅을 전혀 복호화하지 못한다.
+					HashSet<RedisValue> existing = [.. await destinationDb.ListRangeAsync(key, 0, -1)];
+					RedisValue[] list =
+						[.. (await sourceDb.ListRangeAsync(key, 0, -1)).Where(item => !existing.Contains(item))];
 					if (list.Length > 0)
 					{
 						await destinationDb.ListRightPushAsync(key, list);

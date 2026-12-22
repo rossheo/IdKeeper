@@ -210,6 +210,10 @@
 				버전에 관계없이 동작합니다.
 			</MudText>
 			<MudText Typo="Typo.body2" Class="mb-4" Color="Color.Secondary">
+				전체 삭제를 켜지 않으면 대상의 기존 키를 지우지 않고 병합합니다.
+				대상을 이 Redis와 똑같이 만들려면 전체 삭제를 켜세요.
+			</MudText>
+			<MudText Typo="Typo.body2" Class="mb-4" Color="Color.Secondary">
 				전체 삭제를 켜지 않았는데 대상에 노드 Id 할당이 이미 있으면 Id가 중복될 수 있어,
 				아무것도 바꾸지 않은 상태에서 강제로 진행할지 다시 묻습니다.
 				이전에 이관했거나 이관이 도중에 실패한 대상도 마찬가지입니다.
@@ -708,7 +712,9 @@
 			  $"대상 Redis의 기존 \"{RedisKeyNames.AllKeysPattern}\"는 먼저 전부 삭제됩니다. " +
 			  "되돌릴 수 없습니다. 계속할까요?"
 			: $"이 Redis의 \"{RedisKeyNames.AllKeysPattern}\" 전체({currentKeyCount}개 키)를 {target}로 이관합니다" +
-			  "(대상의 기존 키는 유지, 같은 키만 덮어씀). 계속할까요?";
+			  ". 대상의 기존 키는 지우지 않고, 이름이 같은 키는 병합합니다. 단일 값은 이 Redis의 값으로 바꾸고, " +
+			  "여러 항목으로 된 키는 같은 항목만 바꾸며 대상에만 있는 항목은 남깁니다. " +
+			  "되돌릴 수 없습니다. 계속할까요?";
 
 		bool? confirmed = await DialogService.ShowMessageBoxAsync(
 			"Redis 마이그레이션 확인",
