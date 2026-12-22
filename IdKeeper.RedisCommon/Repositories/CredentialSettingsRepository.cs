@@ -1,12 +1,16 @@
 using IdKeeper.Database.Redis.Extensions;
 using IdKeeper.Database.Redis.Models;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Logging;
 using StackExchange.Redis;
+using System.Security.Cryptography;
 
 namespace IdKeeper.Database.Redis.Repositories;
 
 public sealed class CredentialSettingsRepository(
-	IConnectionMultiplexer multiplexer, IDataProtectionProvider dataProtectionProvider)
+	IConnectionMultiplexer multiplexer,
+	IDataProtectionProvider dataProtectionProvider,
+	ILogger<CredentialSettingsRepository> logger)
 {
 	private readonly IDataProtector _protector =
 		dataProtectionProvider.CreateProtector("IdKeeper.CredentialSettings.DiscordWebhook");
@@ -78,18 +82,40 @@ public sealed class CredentialSettingsRepository(
 	}
 
 	/// <summary>Discord 웹훅을 설정한 모든 사용자의 복호화된 웹훅 URL 목록. 알림 발송 시에만 사용한다.</summary>
-	public async Task<List<string>> GetAllDiscordWebhookUrlsAsync(CancellationToken cancellationToken = default)
+	public async Task<List<string>> GetAllDiscordWebhookUrlsAsync(CancellationToken cancellationToken = default) =>
+		[.. (await GetAllDiscordWebhooksAsync(cancellationToken)).Select(webhook => webhook.Url)];
+
+	/// <summary>
+	/// Discord 웹훅을 설정한 사용자별 복호화된 웹훅. 탈퇴한 사용자와 복호화할 수 없는 웹훅은 제외해,
+	/// 한 건의 문제로 나머지 사용자의 알림까지 막히지 않게 한다.
+	/// </summary>
+	public async Task<List<DiscordWebhook>> GetAllDiscordWebhooksAsync(CancellationToken cancellationToken = default)
 	{
 		RedisValue[] userIds = await Db.SetMembersAsync(RedisKeyNames.CredentialSettings.DiscordConfiguredUserIds);
-		List<string> urls = [];
-		foreach (RedisValue userId in userIds)
+		List<DiscordWebhook> webhooks = [];
+		foreach (RedisValue member in userIds)
 		{
-			string? url = await GetDiscordWebhookUrlAsync((string)userId!, cancellationToken);
-			if (url is not null)
+			string userId = (string)member!;
+			// 설정을 여기서 지우지는 않는다. 백업을 가져오는 중이라 사용자가 잠시 없는 것일 수 있다.
+			if (!await Db.KeyExistsAsync(RedisKeyNames.Identity.User(userId)))
 			{
-				urls.Add(url);
+				continue;
+			}
+
+			try
+			{
+				string? url = await GetDiscordWebhookUrlAsync(userId, cancellationToken);
+				if (url is not null)
+				{
+					webhooks.Add(new DiscordWebhook(userId, url));
+				}
+			}
+			catch (CryptographicException ex)
+			{
+				logger.LogError(ex,
+					"Discord webhook of user {UserId} cannot be decrypted. The user must save it again.", userId);
 			}
 		}
-		return urls;
+		return webhooks;
 	}
 }

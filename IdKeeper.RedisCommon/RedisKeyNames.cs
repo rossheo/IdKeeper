@@ -121,7 +121,11 @@ public static class RedisKeyNames
 		// wraparoundTicks를 키에 포함해, 레이아웃이 바뀌어 wrap-around 시점 자체가 달라지면
 		// 예전 시점 기준으로 이미 보낸 마일스톤 기록은 자연히 무의미해지고(새 조합이라 미존재
 		// 취급) 다시 보낼 수 있다 — 별도 초기화/삭제 로직이 필요 없다.
-		public static string Sent(Int64 wraparoundTicks, string milestone) =>
+		public static string SentToUser(Int64 wraparoundTicks, string milestone, string userId) =>
+			$"{SentToAll(wraparoundTicks, milestone)}/{userId}";
+
+		// 사용자별로 기록하기 전 버전이 남긴 키. 업그레이드 직후 같은 알림을 다시 보내지 않도록 읽기만 한다.
+		public static string SentToAll(Int64 wraparoundTicks, string milestone) =>
 			$"IdKeeper/SnowflakeWraparoundAlert/{Tag}/{wraparoundTicks}/{milestone}";
 	}
 

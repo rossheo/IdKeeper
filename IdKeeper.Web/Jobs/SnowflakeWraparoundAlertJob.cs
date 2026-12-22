@@ -1,4 +1,5 @@
 using IdKeeper.Common.Constants;
+using IdKeeper.Database.Redis.Models;
 using IdKeeper.Database.Redis.Repositories;
 using TickerQ.Utilities.Base;
 
@@ -8,7 +9,8 @@ namespace IdKeeper.Web.Jobs;
 /// 매시 정각에 Snowflake 타임스탬프 wrap-around 시점까지 남은 기간을 확인해, 12개월/6개월/3개월/
 /// 1개월/7일/1일 전 시점을 지날 때마다 Discord 웹훅을 설정한 모든 사용자에게 1회씩 알린다.
 /// (CapacityAlertJob/XApiKeyExpiryAlertJob과 달리 마일스톤별 1회 전송이 목적이라
-/// SnowflakeWraparoundAlertRepository로 전송 여부를 기록한다.)
+/// SnowflakeWraparoundAlertRepository로 사용자별 전송 여부를 기록한다. 전송에 실패한 사용자는
+/// 기록하지 않으므로 다음 시간에 다시 시도한다.)
 /// </summary>
 public class SnowflakeWraparoundAlertJob(
 	ILogger<SnowflakeWraparoundAlertJob> logger,
@@ -22,8 +24,8 @@ public class SnowflakeWraparoundAlertJob(
 		public const string SnowflakeWraparoundAlert = "SnowflakeWraparoundAlert";
 	}
 
-	// 남은 기간이 긴 순서로 정의 — 재시작/장애 등으로 여러 마일스톤을 한 번에 지나쳤다면
-	// 이 순서대로 모두 밀린 알림을 보낸다.
+	// 남은 기간이 긴 순서로 정의 — 여러 마일스톤을 지났다면 마지막(가장 급한) 것만 보낸다.
+	// 밀린 것까지 모두 보내면 서로 다른 남은 기간을 알리는 메시지가 한꺼번에 간다.
 	private static readonly (string Label, Func<DateTime, DateTime> ThresholdFromWraparound)[] Milestones =
 	[
 		("12개월", w => w.AddMonths(-12)),
@@ -56,21 +58,11 @@ public class SnowflakeWraparoundAlertJob(
 				return;
 			}
 
-			foreach ((string label, Func<DateTime, DateTime> thresholdFn) in Milestones)
+			string? milestone = Milestones
+				.LastOrDefault(m => utcNow >= m.ThresholdFromWraparound(wraparound)).Label;
+			if (milestone is not null)
 			{
-				if (utcNow < thresholdFn(wraparound))
-				{
-					continue;
-				}
-
-				bool firstTime = await wraparoundAlertRepository.TryMarkSentAsync(
-					wraparound, label, cancellationToken);
-				if (!firstTime)
-				{
-					continue;
-				}
-
-				await SendAlertAsync(label, wraparound, cancellationToken);
+				await SendAlertAsync(milestone, wraparound, cancellationToken);
 			}
 		}
 		catch (Exception ex)
@@ -83,9 +75,9 @@ public class SnowflakeWraparoundAlertJob(
 	private async Task SendAlertAsync(
 		string label, DateTime wraparoundDateUtc, CancellationToken cancellationToken)
 	{
-		List<string> webhookUrls =
-			await credentialSettingsRepository.GetAllDiscordWebhookUrlsAsync(cancellationToken);
-		if (webhookUrls.Count == 0)
+		List<DiscordWebhook> webhooks =
+			await credentialSettingsRepository.GetAllDiscordWebhooksAsync(cancellationToken);
+		if (webhooks.Count == 0)
 		{
 			logger.LogWarning(
 				"{FunctionName}: {Milestone} milestone reached but no Discord webhook is configured.",
@@ -93,33 +85,48 @@ public class SnowflakeWraparoundAlertJob(
 			return;
 		}
 
-		string message = $"⏰ IdKeeper Snowflake 타임스탬프 wrap-around까지 {label} 남았습니다. " +
+		string message = $"⏰ IdKeeper Snowflake 타임스탬프 wrap-around까지 {label} 이내로 남았습니다. " +
 			$"({DateTimeConstant.GetRemainTime(wraparoundDateUtc)} 후, {wraparoundDateUtc:yyyy-MM-dd HH:mm} UTC) " +
 			"그 이후에는 타임스탬프가 되돌아가 ID가 과거 ID와 겹치거나 정렬이 깨질 수 있습니다. " +
 			"/snowflakelayout에서 레이아웃을 점검하세요.";
 
 		HttpClient client = httpClientFactory.CreateClient(nameof(SnowflakeWraparoundAlertJob));
-		foreach (string webhookUrl in webhookUrls)
+		Int32 sentCount = 0;
+		foreach (DiscordWebhook webhook in webhooks)
 		{
 			try
 			{
-				HttpResponseMessage response = await client.PostAsJsonAsync(
-					webhookUrl, new { content = message }, cancellationToken);
+				if (await wraparoundAlertRepository.IsSentAsync(wraparoundDateUtc, label, webhook.UserId))
+				{
+					continue;
+				}
+
+				using HttpResponseMessage response = await client.PostAsJsonAsync(
+					webhook.Url, new { content = message }, cancellationToken);
 				if (!response.IsSuccessStatusCode)
 				{
-					logger.LogWarning("{FunctionName}: Discord webhook responded with {StatusCode}.",
-						FunctionNames.SnowflakeWraparoundAlert, response.StatusCode);
+					logger.LogWarning(
+						"{FunctionName}: Discord webhook of user {UserId} responded with {StatusCode}." +
+						" It will be retried in the next run.",
+						FunctionNames.SnowflakeWraparoundAlert, webhook.UserId, response.StatusCode);
+					continue;
 				}
+
+				await wraparoundAlertRepository.MarkSentAsync(wraparoundDateUtc, label, webhook.UserId);
+				sentCount++;
 			}
 			catch (Exception ex)
 			{
-				logger.LogError(ex, "{FunctionName}: Failed to send a Discord webhook.",
-					FunctionNames.SnowflakeWraparoundAlert);
+				logger.LogError(ex, "{FunctionName}: Failed to send a Discord webhook of user {UserId}.",
+					FunctionNames.SnowflakeWraparoundAlert, webhook.UserId);
 			}
 		}
 
-		logger.LogInformation(
-			"{FunctionName} sent a {Milestone} wrap-around alert to {Count} webhook(s).",
-			FunctionNames.SnowflakeWraparoundAlert, label, webhookUrls.Count);
+		if (sentCount > 0)
+		{
+			logger.LogInformation(
+				"{FunctionName} sent a {Milestone} wrap-around alert to {Count} webhook(s).",
+				FunctionNames.SnowflakeWraparoundAlert, label, sentCount);
+		}
 	}
 }

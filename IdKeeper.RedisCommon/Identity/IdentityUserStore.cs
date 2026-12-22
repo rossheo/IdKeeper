@@ -173,6 +173,9 @@ public sealed class IdentityUserStore(IConnectionMultiplexer multiplexer, LuaScr
 			await Db.SetRemoveAsync(RedisKeyNames.Identity.RoleUsers(role!), user.Id);
 		}
 
+		await Db.KeyDeleteAsync(RedisKeyNames.CredentialSettings.Entry(user.Id));
+		await Db.SetRemoveAsync(RedisKeyNames.CredentialSettings.DiscordConfiguredUserIds, user.Id);
+
 		await Db.KeyDeleteAsync(RedisKeyNames.Identity.UserRoles(user.Id));
 		if (!string.IsNullOrEmpty(user.NormalizedUserName))
 		{
