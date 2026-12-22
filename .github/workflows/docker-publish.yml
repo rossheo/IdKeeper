@@ -1,9 +1,8 @@
 name: Publish container images
 
+# 직접 실행되지 않는다. ci.yml이 빌드와 테스트를 통과한 뒤 호출한다.
 on:
-  push:
-    branches: [main]
-    tags: ["v*"]
+  workflow_call:
 
 env:
   REGISTRY: ghcr.io

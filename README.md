@@ -36,6 +36,9 @@ Redis는 변경 사항을 AOF로 1초마다 디스크에 기록하므로, 갑자
 시작했다. 배포는 여기 커밋된 `docker-compose.yaml` +
 `.github/workflows/docker-publish.yml`(GHCR 이미지 빌드/푸시)을 기준으로 한다.
 
+`main` 푸시와 `v*` 태그에서 `.github/workflows/ci.yml`이 빌드와 테스트를 먼저 실행하고, 통과한
+경우에만 이미지와 NuGet 패키지를 게시한다.
+
 ## 서비스 구성
 
 ### C# Aspire 기반, Redis 단일 스택

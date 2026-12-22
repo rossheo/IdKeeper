@@ -1,11 +1,10 @@
 name: Publish NuGet packages
 
-# 컨테이너 이미지 퍼블리시(docker-publish.yml)와 분리한다 — 트리거는 같지만 한쪽 실패가
+# 직접 실행되지 않는다. ci.yml이 빌드와 테스트를 통과한 뒤 호출한다.
+# 컨테이너 이미지 퍼블리시(docker-publish.yml)와 분리한다 — 호출 시점은 같지만 한쪽 실패가
 # 다른 쪽을 막지 않도록 워크플로를 나눈다.
 on:
-  push:
-    branches: [main]
-    tags: ["v*"]
+  workflow_call:
 
 jobs:
   pack-and-push:
