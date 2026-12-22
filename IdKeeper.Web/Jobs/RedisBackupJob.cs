@@ -85,16 +85,7 @@ public class RedisBackupJob(
 		await diskGate.Semaphore.WaitAsync(cancellationToken);
 		try
 		{
-			Directory.CreateDirectory(setting.RedisBackupDirectory);
-
-			string fileName = RedisBackupFileCatalog.BuildFileName(DateTime.UtcNow);
-			string path = Path.Combine(setting.RedisBackupDirectory, fileName);
-
-			Int32 count;
-			await using (FileStream stream = File.Create(path))
-			{
-				count = await backupService.ExportAsync(stream, cancellationToken);
-			}
+			(_, Int32 count) = await WriteBackupFileAsync(cancellationToken);
 
 			IReadOnlyList<FileInfo> existing =
 				RedisBackupFileCatalog.ListSortedDescending(setting.RedisBackupDirectory);
@@ -116,5 +107,38 @@ public class RedisBackupJob(
 		{
 			diskGate.Semaphore.Release();
 		}
+	}
+
+	/// <summary>
+	/// 가져오기가 기존 데이터를 바꾸기 직전의 상태를 디스크에 남기고 파일명을 돌려준다.
+	/// 보존 정리는 하지 않는다 — 지금 복원하려는 파일이 가장 오래된 백업이면 정리 과정에서
+	/// 그 파일이 지워질 수 있다. 초과분은 다음 예약 백업 때 정리된다.
+	/// </summary>
+	public async Task<string> RunPreImportBackupAsync(CancellationToken cancellationToken)
+	{
+		await diskGate.Semaphore.WaitAsync(cancellationToken);
+		try
+		{
+			(string fileName, _) = await WriteBackupFileAsync(cancellationToken);
+			await metadataStore.SetAsync(
+				setting.RedisBackupDirectory, fileName, "가져오기 직전 자동 백업", keep: false, cancellationToken);
+			return fileName;
+		}
+		finally
+		{
+			diskGate.Semaphore.Release();
+		}
+	}
+
+	// diskGate를 잡은 상태에서만 호출한다.
+	private async Task<(string FileName, Int32 Count)> WriteBackupFileAsync(CancellationToken cancellationToken)
+	{
+		Directory.CreateDirectory(setting.RedisBackupDirectory);
+		RedisBackupFileCatalog.DeleteStaleTempFiles(setting.RedisBackupDirectory);
+
+		string fileName = RedisBackupFileCatalog.BuildFileName(DateTime.UtcNow);
+		Int32 count = await backupService.ExportToFileAsync(
+			Path.Combine(setting.RedisBackupDirectory, fileName), cancellationToken);
+		return (fileName, count);
 	}
 }

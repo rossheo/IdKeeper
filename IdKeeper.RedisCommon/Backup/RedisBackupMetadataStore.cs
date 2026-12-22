@@ -6,7 +6,7 @@ namespace IdKeeper.Database.Redis.Backup;
 /// <summary>
 /// 백업 파일(Description/Keep)의 사용자 편집 메타데이터를
 /// 파일별 사이드카(*.meta.json)로 저장한다.
-/// Redis에 저장하지 않는 이유: "가져오기 전 전체 삭제"는 "IdKeeper/*" 전체를
+/// Redis에 저장하지 않는 이유: "파일에 없는 기존 키 삭제"는 "IdKeeper/*"를
 /// 지우는데, 백업 메타데이터까지 그 프리픽스 아래 두면 백업을 보호하려는
 /// 목적 자체가 깨진다. 사이드카 파일명은 "{backupFileName}.meta.json"이라
 /// RedisBackupFileCatalog의 "idkeeper-redis-backup-*.ndjson" 글롭에 걸리지

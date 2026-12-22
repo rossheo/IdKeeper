@@ -72,8 +72,13 @@
 			<MudText Typo="Typo.h6" Class="mb-2">가져오기 (Import)</MudText>
 			<MudText Typo="Typo.body2" Class="mb-4" Color="Color.Secondary">
 				⚠️ 파괴적 작업입니다. 기본값은 파일에 있는 키만 REPLACE(그 외 기존 키는 유지)하며,
-				"가져오기 전 전체 삭제"를 켜면 현재 "@RedisKeyNames.AllKeysPattern" 전체를 지우고 파일 내용으로 완전히
-				미러링합니다.
+				"파일에 없는 기존 키 삭제"를 켜면 현재 "@RedisKeyNames.AllKeysPattern" 중 파일에 없는 키도 지웁니다.
+				파일 전체를 먼저 검증하고, 바꾸기 직전 상태를 백업 목록에 자동으로 남깁니다.
+			</MudText>
+			<MudText Typo="Typo.body2" Class="mb-4" Color="Color.Secondary">
+				노드 Id 할당 데이터는 이 Redis에 할당이 이미 있으면 항상 현재 상태를 유지합니다(Id 중복 방지).
+				할당이 하나도 없을 때만 파일에서 복원하며, 이 경우 백업 이후에 할당·갱신된 Id는 파일에 없으므로
+				실행 중인 클라이언트를 모두 재시작해야 합니다.
 			</MudText>
 
 			<MudStack Spacing="2">
@@ -86,7 +91,7 @@
 					</MudText>
 				}
 
-				<MudCheckBox T="bool" @bind-Value="_purgeBeforeImport" Label="가져오기 전 전체 삭제(완전 미러링)" Color="Color.Warning" />
+				<MudCheckBox T="bool" @bind-Value="_purgeBeforeImport" Label="파일에 없는 기존 키 삭제" Color="Color.Warning" />
 
 				<MudButton Variant="Variant.Filled"
 						   Color="Color.Error"
@@ -109,7 +114,7 @@
 				<MudIconButton Icon="@Icons.Material.Filled.Refresh" OnClick="RefreshScheduledBackupsAsync" />
 			</MudStack>
 			<MudText Typo="Typo.body2" Class="mb-4" Color="Color.Secondary">
-				디스크에 저장된 예약/수동 백업 파일 목록입니다. 위 "가져오기 전 전체 삭제" 설정을 그대로 사용합니다.
+				디스크에 저장된 예약/수동 백업 파일 목록입니다. 위 "파일에 없는 기존 키 삭제" 설정을 그대로 사용합니다.
 			</MudText>
 
 			@if (_scheduledBackups.Count == 0)
@@ -203,6 +208,11 @@
 				"DUMP payload version or checksum are wrong" 오류로 실패할 수 있어,
 				타입별 네이티브 커맨드(GET/HGETALL/SMEMBERS 등)로 값을 읽고 써서
 				버전에 관계없이 동작합니다.
+			</MudText>
+			<MudText Typo="Typo.body2" Class="mb-4" Color="Color.Secondary">
+				대상에 노드 Id 할당이 이미 있으면 Id 중복을 막기 위해 거부합니다.
+				이전에 이관했거나 이관이 도중에 실패한 대상도 마찬가지이며,
+				대상 데이터를 버려도 될 때만 아래 전체 삭제를 켜고 실행하세요.
 			</MudText>
 
 			<MudStack Spacing="2">
@@ -506,13 +516,28 @@
 			return;
 		}
 
+		byte[] content = _selectedFileBytes;
+		bool imported = await ConfirmAndImportAsync(
+			$"\"{_selectedFileName}\"의 {_selectedKeyCount}개 키", "upload", () => new MemoryStream(content));
+
+		if (imported)
+		{
+			_selectedFileBytes = null;
+			_selectedFileName = null;
+			_selectedKeyCount = 0;
+		}
+	}
+
+	/// <summary>업로드 파일과 디스크 백업의 복원이 공유하는 확인·실행·감사 로그 흐름.</summary>
+	private async Task<bool> ConfirmAndImportAsync(string source, string auditSource, Func<Stream> openStream)
+	{
+		bool purge = _purgeBeforeImport;
 		Int32 currentKeyCount = await RedisBackupService.CountKeysAsync();
 
-		string message = _purgeBeforeImport
-			? $"현재 Redis의 \"{RedisKeyNames.AllKeysPattern}\" 전체({currentKeyCount}개 키)를 삭제한 뒤 " +
-			  $"\"{_selectedFileName}\"의 {_selectedKeyCount}개 키로 완전히 대체합니다. 되돌릴 수 없습니다. 계속할까요?"
-			: $"\"{_selectedFileName}\"의 {_selectedKeyCount}개 키를 현재 Redis(전체 {currentKeyCount}개 키)에 " +
-			  $"REPLACE 방식으로 덮어씁니다(파일에 없는 기존 키는 유지). 계속할까요?";
+		string message =
+			$"{source}를 현재 Redis(전체 {currentKeyCount}개 키)에 덮어씁니다. " +
+			(purge ? "파일에 없는 기존 키는 삭제됩니다. " : "파일에 없는 기존 키는 유지됩니다. ") +
+			"이미 있는 노드 Id 할당은 바꾸지 않습니다. 계속할까요?";
 
 		bool? confirmed = await DialogService.ShowMessageBoxAsync(
 			"Redis 가져오기 확인",
@@ -520,35 +545,59 @@
 			yesText: "가져오기 실행",
 			cancelText: "취소");
 
-		if (confirmed != true)
+		if (confirmed != true || _importing)
 		{
-			return;
+			return false;
 		}
 
 		_importing = true;
 		StateHasChanged();
+		string? preImportBackup = null;
 
 		try
 		{
-			await using MemoryStream stream = new(_selectedFileBytes);
-			Int32 importedCount = await RedisBackupService.ImportAsync(stream, _purgeBeforeImport);
+			await using Stream stream = openStream();
+			RedisImportResult result = await RedisBackupService.ImportAsync(
+				stream, purge,
+				async token => preImportBackup = await RedisBackupJob.RunPreImportBackupAsync(token));
 
 			await AuditLogRepository.AppendAsync(
 				AuditLogAction.RedisBackupImported, _actor,
-				detail: $"{importedCount} keys, purge={_purgeBeforeImport}");
+				detail: $"{auditSource}, {result.ImportedCount} keys, purge={purge}, " +
+					$"deleted={result.DeletedCount}, restoredAllocation={result.RestoredAllocationCount}, " +
+					$"skippedAllocation={result.SkippedAllocationCount}, " +
+					$"backup={preImportBackup ?? "none"}");
 
-			Snackbar.Add($"가져오기 완료: {importedCount}개 키.", Severity.Success);
-			_selectedFileBytes = null;
-			_selectedFileName = null;
-			_selectedKeyCount = 0;
+			string summary = $"가져오기 완료: {result.ImportedCount}개 키.";
+			if (purge)
+			{
+				summary += $" 기존 키 {result.DeletedCount}개 삭제.";
+			}
+			if (result.SkippedAllocationCount > 0)
+			{
+				summary += $" 노드 Id 할당 데이터 {result.SkippedAllocationCount}개는 현재 상태를 유지했습니다.";
+			}
+			Snackbar.Add(summary, Severity.Success);
+			if (result.RestoredAllocationCount > 0)
+			{
+				Snackbar.Add(
+					"노드 Id 할당 데이터를 복원했습니다. Id 중복을 막으려면 실행 중인 클라이언트를 모두 재시작하세요.",
+					Severity.Warning, options => options.RequireInteraction = true);
+			}
+			return true;
 		}
 		catch (Exception ex)
 		{
-			Snackbar.Add($"가져오기 실패: {ex.Message}", Severity.Error);
+			string recovery = preImportBackup is not null
+				? $"일부만 반영됐을 수 있습니다. 직전 상태: {preImportBackup}"
+				: currentKeyCount > 0 ? "기존 데이터는 바뀌지 않았습니다." : string.Empty;
+			Snackbar.Add($"가져오기 실패: {ex.Message} {recovery}", Severity.Error);
+			return false;
 		}
 		finally
 		{
 			_importing = false;
+			await RefreshScheduledBackupsAsync();
 			StateHasChanged();
 		}
 	}
@@ -647,48 +696,8 @@
 			return;
 		}
 
-		string fileName = Path.GetFileName(_selectedScheduledFile);
-		Int32 currentKeyCount = await RedisBackupService.CountKeysAsync();
-
-		string message = _purgeBeforeImport
-			? $"현재 Redis의 \"{RedisKeyNames.AllKeysPattern}\" 전체({currentKeyCount}개 키)를 삭제한 뒤 " +
-			  $"\"{fileName}\"의 내용으로 완전히 대체합니다. 되돌릴 수 없습니다. 계속할까요?"
-			: $"\"{fileName}\"의 키를 현재 Redis(전체 {currentKeyCount}개 키)에 " +
-			  $"REPLACE 방식으로 덮어씁니다(파일에 없는 기존 키는 유지). 계속할까요?";
-
-		bool? confirmed = await DialogService.ShowMessageBoxAsync(
-			"Redis 가져오기 확인",
-			message,
-			yesText: "가져오기 실행",
-			cancelText: "취소");
-
-		if (confirmed != true)
-		{
-			return;
-		}
-
-		_importing = true;
-		StateHasChanged();
-
-		try
-		{
-			await using FileStream stream = File.OpenRead(_selectedScheduledFile);
-			Int32 importedCount = await RedisBackupService.ImportAsync(stream, _purgeBeforeImport);
-
-			await AuditLogRepository.AppendAsync(
-				AuditLogAction.RedisBackupImported, _actor,
-				detail: $"scheduled:{fileName}, {importedCount} keys, purge={_purgeBeforeImport}");
-
-			Snackbar.Add($"가져오기 완료: {importedCount}개 키.", Severity.Success);
-		}
-		catch (Exception ex)
-		{
-			Snackbar.Add($"가져오기 실패: {ex.Message}", Severity.Error);
-		}
-		finally
-		{
-			_importing = false;
-			StateHasChanged();
-		}
+		string path = _selectedScheduledFile;
+		string fileName = Path.GetFileName(path);
+		await ConfirmAndImportAsync($"\"{fileName}\"의 키", $"scheduled:{fileName}", () => File.OpenRead(path));
 	}
 }

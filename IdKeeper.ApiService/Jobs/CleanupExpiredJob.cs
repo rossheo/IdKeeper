@@ -67,13 +67,14 @@ public class CleanupExpiredJob(
 				[
 					RedisKeyNames.AllocatedId.EntryPrefix,
 					RedisKeyNames.AllocatedId.ByRequesterPrefix,
+					cutoffUnix,
 					.. expiredIds,
 				];
 
-				await db.ScriptEvaluateAsync(
+				RedisResult result = await db.ScriptEvaluateAsync(
 					scripts.Load("CleanupExpiredBatch"), keys, values).WaitAsync(cancellationToken);
 
-				totalDeleted += expiredIds.Length;
+				totalDeleted += ((RedisValue[])result!).Length;
 				if (expiredIds.Length < BatchSize)
 				{
 					break;

@@ -33,8 +33,7 @@ static async Task<Int32> RunExportAsync(RedisBackupService service, Dictionary<s
 		return 1;
 	}
 
-	await using FileStream stream = File.Create(path);
-	Int32 count = await service.ExportAsync(stream);
+	Int32 count = await service.ExportToFileAsync(path);
 	Console.WriteLine($"Exported {count} keys to {path}");
 	return 0;
 }
@@ -48,9 +47,32 @@ static async Task<Int32> RunImportAsync(RedisBackupService service, Dictionary<s
 	}
 
 	bool purge = options.ContainsKey("purge");
+	string backupPath = $"{path}.pre-import-{DateTime.UtcNow:yyyyMMdd-HHmmss}.ndjson";
+
+	async Task BackupAsync(CancellationToken cancellationToken)
+	{
+		Int32 backupCount = await service.ExportToFileAsync(backupPath, cancellationToken);
+		Console.WriteLine($"Backed up {backupCount} existing keys to {backupPath}");
+	}
+
 	await using FileStream stream = File.OpenRead(path);
-	Int32 count = await service.ImportAsync(stream, purge);
-	Console.WriteLine($"Imported {count} keys from {path}{(purge ? " (purged before import)" : string.Empty)}");
+	RedisImportResult result = await service.ImportAsync(
+		stream, purge, options.ContainsKey("no-backup") ? null : BackupAsync);
+
+	Console.WriteLine($"Imported {result.ImportedCount} keys from {path}");
+	if (purge)
+	{
+		Console.WriteLine($"Deleted {result.DeletedCount} existing keys that are not in the file");
+	}
+	if (result.SkippedAllocationCount > 0)
+	{
+		Console.WriteLine(
+			$"Skipped {result.SkippedAllocationCount} node id allocation keys: the target already has allocations");
+	}
+	if (result.RestoredAllocationCount > 0)
+	{
+		Console.WriteLine("Restored node id allocations: restart all running clients to avoid duplicate ids");
+	}
 	return 0;
 }
 
@@ -94,6 +116,11 @@ static void PrintUsage()
 
 		Usage:
 		  export --output <file>
-		  import --input <file> [--purge]
+		  import --input <file> [--purge] [--no-backup]
+
+		import는 파일 전체를 검증한 뒤, 기존 키가 있으면 <file>.pre-import-<시각>.ndjson으로
+		먼저 백업하고 가져온다(--no-backup으로 생략).
+		--purge는 파일에 없는 기존 키도 삭제한다.
+		대상에 노드 Id 할당이 이미 있으면 할당 데이터는 항상 현재 상태를 유지한다.
 		""");
 }

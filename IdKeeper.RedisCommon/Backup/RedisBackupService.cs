@@ -1,4 +1,5 @@
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using StackExchange.Redis;
@@ -13,6 +14,32 @@ namespace IdKeeper.Database.Redis.Backup;
 public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 {
 	private const Int32 ScanPageSize = 500;
+	private static readonly TimeSpan ProbeTtl = TimeSpan.FromMinutes(1);
+
+	/// <summary>
+	/// 임시 파일에 다 쓴 뒤 최종 이름으로 바꾼다. 도중에 실패하거나 프로세스가 죽어도 잘린
+	/// 파일이 정상 백업처럼 남지 않고, 같은 이름의 기존 파일도 손상되지 않는다.
+	/// </summary>
+	public async Task<Int32> ExportToFileAsync(string path, CancellationToken cancellationToken = default)
+	{
+		string tempPath = $"{path}{RedisBackupFileCatalog.TempSuffix}";
+		try
+		{
+			Int32 count;
+			await using (FileStream stream = File.Create(tempPath))
+			{
+				count = await ExportAsync(stream, cancellationToken);
+				stream.Flush(flushToDisk: true);
+			}
+			File.Move(tempPath, path, overwrite: true);
+			return count;
+		}
+		catch
+		{
+			File.Delete(tempPath);
+			throw;
+		}
+	}
 
 	public async Task<Int32> ExportAsync(Stream output, CancellationToken cancellationToken = default)
 	{
@@ -30,7 +57,7 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 			}
 
 			TimeSpan? ttl = await db.KeyTimeToLiveAsync(key);
-			BackupEntry entry = new(key.ToString(), (Int64)(ttl?.TotalMilliseconds ?? 0), Convert.ToBase64String(dump));
+			BackupEntry entry = new(key.ToString(), (Int64)(ttl?.TotalMilliseconds ?? 0), dump);
 			await writer.WriteLineAsync(JsonSerializer.Serialize(entry).AsMemory(), cancellationToken);
 			++count;
 		}
@@ -40,44 +67,177 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 	}
 
 	/// <summary>
-	/// 기본은 파일에 있는 키만 REPLACE(그 외 기존 키는 유지). purgeBeforeImport=true면
-	/// 가져오기 전 IdKeeper/* 전체를 삭제해 다른 Redis로의 완전한 미러링을 지원한다.
+	/// 기본은 파일에 있는 키만 REPLACE(그 외 기존 키는 유지). purge=true면 파일에 없는 기존
+	/// IdKeeper/* 키도 삭제한다. 파일 전체를 먼저 검증하고 삭제는 복원이 끝난 뒤에 하므로,
+	/// 손상된 파일이나 도중 실패로 기존 데이터가 비워지지 않는다.
+	///
+	/// 노드 Id 할당 데이터({AllocatedId})는 예외다. 대상에 할당이 하나라도 있으면 purge 여부와
+	/// 무관하게 현재 상태를 유지한다. 과거 비트맵으로 되돌리면 사용 중인 노드 Id가 빈 것으로
+	/// 보여 다른 프로세스에 재할당되고 Snowflake Id가 중복된다. 할당이 전혀 없는 Redis(재해
+	/// 복구, 새 환경)에만 파일의 할당 데이터를 복원한다.
 	/// </summary>
-	public async Task<Int32> ImportAsync(
-		Stream input, bool purgeBeforeImport, CancellationToken cancellationToken = default)
+	/// <param name="input">두 번 읽으므로 Seek 가능한 스트림이어야 한다.</param>
+	/// <param name="purge">파일에 없는 기존 키를 삭제할지 여부.</param>
+	/// <param name="backupBeforeWriteAsync">
+	/// 검증을 통과한 뒤 첫 쓰기 직전에 호출된다(기존 키가 있을 때만). 예외를 던지면 아무것도
+	/// 바꾸지 않고 중단한다. 백업 없이 진행하려면 null을 명시한다.
+	/// </param>
+	/// <param name="cancellationToken">취소 토큰.</param>
+	public async Task<RedisImportResult> ImportAsync(
+		Stream input, bool purge, Func<CancellationToken, Task>? backupBeforeWriteAsync,
+		CancellationToken cancellationToken = default)
 	{
-		IDatabase db = multiplexer.GetDatabase();
-
-		if (purgeBeforeImport)
+		if (!input.CanSeek)
 		{
-			await PurgeAsync(cancellationToken);
+			throw new ArgumentException("검증과 복원을 위해 두 번 읽을 수 있는 스트림이 필요합니다.", nameof(input));
 		}
 
+		Int64 startPosition = input.Position;
+		(HashSet<string> fileKeys, List<BackupEntry> allocationEntries) =
+			await ValidateAsync(input, cancellationToken);
+
+		List<RedisKey> existingKeys = [];
+		await foreach (RedisKey key in EnumerateKeysAsync(cancellationToken))
+		{
+			existingKeys.Add(key);
+		}
+
+		if (existingKeys.Count > 0 && backupBeforeWriteAsync is not null)
+		{
+			await backupBeforeWriteAsync(cancellationToken);
+		}
+
+		IDatabase db = multiplexer.GetDatabase();
+		Int32 importedCount = 0;
+
+		// 확인과 복원 사이에 새 할당이 끼어들 틈을 줄이려고 할당 데이터를 가장 먼저,
+		// 그중에서도 할당 여부를 결정하는 비트맵부터 복원한다.
+		bool keepCurrentAllocations = await db.StringBitCountAsync(RedisKeyNames.AllocatedId.Bitmap) > 0;
+		if (!keepCurrentAllocations)
+		{
+			foreach (BackupEntry entry in allocationEntries
+				.OrderByDescending(e => e.Key == RedisKeyNames.AllocatedId.Bitmap))
+			{
+				await RestoreAsync(db, entry.Key, entry.TtlMs, entry.Payload);
+				++importedCount;
+			}
+		}
+
+		input.Position = startPosition;
+		await foreach ((Int32 _, BackupEntry entry) in ReadEntriesAsync(input, cancellationToken))
+		{
+			if (!IsAllocationKey(entry.Key))
+			{
+				await RestoreAsync(db, entry.Key, entry.TtlMs, entry.Payload);
+				++importedCount;
+			}
+		}
+
+		Int32 deletedCount = 0;
+		if (purge)
+		{
+			foreach (RedisKey key in existingKeys)
+			{
+				string name = key.ToString();
+				if (!fileKeys.Contains(name) && !IsAllocationKey(name) && await db.KeyDeleteAsync(key))
+				{
+					++deletedCount;
+				}
+			}
+		}
+
+		return new RedisImportResult(
+			importedCount, deletedCount,
+			RestoredAllocationCount: keepCurrentAllocations ? 0 : allocationEntries.Count,
+			SkippedAllocationCount: keepCurrentAllocations ? allocationEntries.Count : 0);
+	}
+
+	private static bool IsAllocationKey(string key) =>
+		key.StartsWith(RedisKeyNames.AllocatedId.EntryPrefix, StringComparison.Ordinal);
+
+	/// <summary>
+	/// 기존 키를 건드리지 않고 파일 전체가 이 Redis에 복원 가능한지 확인한다. DUMP 페이로드는
+	/// 체크섬과 RDB 버전을 Redis만 판정할 수 있어, 임시 키에 실제로 RESTORE해 본다.
+	/// </summary>
+	private async Task<(HashSet<string> Keys, List<BackupEntry> AllocationEntries)> ValidateAsync(
+		Stream input, CancellationToken cancellationToken)
+	{
+		IDatabase db = multiplexer.GetDatabase();
+		string probeKey = RedisKeyNames.RedisBackupProbe.Import(Guid.NewGuid());
+		HashSet<string> keys = new(StringComparer.Ordinal);
+		List<BackupEntry> allocationEntries = [];
+
+		try
+		{
+			await foreach ((Int32 lineNumber, BackupEntry entry) in ReadEntriesAsync(input, cancellationToken))
+			{
+				try
+				{
+					await RestoreAsync(db, probeKey, (Int64)ProbeTtl.TotalMilliseconds, entry.Payload);
+				}
+				catch (RedisServerException ex)
+				{
+					throw new InvalidDataException(
+						$"{lineNumber}번째 줄의 키({entry.Key})를 이 Redis에 복원할 수 없습니다: {ex.Message}", ex);
+				}
+
+				keys.Add(entry.Key);
+				if (IsAllocationKey(entry.Key))
+				{
+					allocationEntries.Add(entry);
+				}
+			}
+		}
+		finally
+		{
+			await db.KeyDeleteAsync(probeKey);
+		}
+
+		if (keys.Count == 0)
+		{
+			throw new InvalidDataException("백업 파일에 키가 하나도 없습니다.");
+		}
+		return (keys, allocationEntries);
+	}
+
+	private static async IAsyncEnumerable<(Int32 LineNumber, BackupEntry Entry)> ReadEntriesAsync(
+		Stream input, [EnumeratorCancellation] CancellationToken cancellationToken)
+	{
 		using StreamReader reader = new(input, Encoding.UTF8, leaveOpen: true);
-		Int32 count = 0;
+		Int32 lineNumber = 0;
 		string? line;
 		while ((line = await reader.ReadLineAsync(cancellationToken)) is not null)
 		{
+			++lineNumber;
 			if (string.IsNullOrWhiteSpace(line))
 			{
 				continue;
 			}
 
-			BackupEntry? entry = JsonSerializer.Deserialize<BackupEntry>(line);
-			if (entry is null)
+			BackupEntry? entry;
+			try
 			{
-				continue;
+				entry = JsonSerializer.Deserialize<BackupEntry>(line);
+			}
+			catch (JsonException ex)
+			{
+				throw new InvalidDataException(
+					$"백업 파일이 손상되었습니다({lineNumber}번째 줄을 읽을 수 없음).", ex);
 			}
 
-			byte[] payload = Convert.FromBase64String(entry.Payload);
-			// StackExchange.Redis의 KeyRestoreAsync는 REPLACE 옵션을 지원하지 않아
-			// RESTORE를 직접 실행한다(ttl=0은 "만료 없음"으로 원본 TTL 부재 상태를 그대로 복원).
-			await db.ExecuteAsync("RESTORE", (RedisKey)entry.Key, entry.TtlMs, payload, "REPLACE");
-			++count;
+			if (entry is null || string.IsNullOrEmpty(entry.Key) || entry.Payload is null || entry.TtlMs < 0)
+			{
+				throw new InvalidDataException(
+					$"백업 파일이 손상되었습니다({lineNumber}번째 줄의 형식이 올바르지 않음).");
+			}
+			yield return (lineNumber, entry);
 		}
-
-		return count;
 	}
+
+	private static Task RestoreAsync(IDatabase db, string key, Int64 ttlMs, byte[] payload) =>
+		// StackExchange.Redis의 KeyRestoreAsync는 REPLACE 옵션을 지원하지 않아
+		// RESTORE를 직접 실행한다(ttl=0은 "만료 없음"으로 원본 TTL 부재 상태를 그대로 복원).
+		db.ExecuteAsync("RESTORE", (RedisKey)key, ttlMs, payload, "REPLACE");
 
 	public async Task<Int32> CountKeysAsync(CancellationToken cancellationToken = default)
 	{
@@ -113,6 +273,9 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 	/// 직렬화)는 서로 다른 Redis 버전 간 호환되지 않을 수 있어(예: Redis 7.4가 도입한
 	/// RDB 버전 12는 7.0 이하가 거부) 타입별 네이티브 커맨드(GET/HGETALL/SMEMBERS/
 	/// ZRANGE/LRANGE → SET/HSET/SADD/ZADD/RPUSH)로 값을 그대로 읽고 쓴다.
+	///
+	/// 대상에 노드 Id 할당이 있으면 purge 없이는 거부한다. 비트맵은 덮어쓰고 나머지 할당 키는
+	/// 병합되므로, 대상에서 사용 중인 Id가 빈 것으로 보여 재할당될 수 있다.
 	/// </summary>
 	public async Task<Int32> MigrateAsync(
 		string destinationConnectionString, bool purgeBeforeMigrate, CancellationToken cancellationToken = default)
@@ -120,6 +283,20 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 		await using ConnectionMultiplexer destination =
 			await ConnectionMultiplexer.ConnectAsync(destinationConnectionString);
 		IDatabase destinationDb = destination.GetDatabase();
+
+		if (await IsSameRedisAsync(destinationDb))
+		{
+			throw new InvalidOperationException(
+				"대상이 현재 사용 중인 Redis와 같습니다. 데이터를 보호하기 위해 중단했습니다.");
+		}
+
+		if (!purgeBeforeMigrate &&
+			await destinationDb.StringBitCountAsync(RedisKeyNames.AllocatedId.Bitmap) > 0)
+		{
+			throw new InvalidOperationException(
+				"대상 Redis에 노드 Id 할당이 이미 있어 병합하면 Id가 중복될 수 있습니다. 아무것도 바꾸지 않고 " +
+				"중단했습니다. 대상 데이터를 버려도 된다면 전체 삭제 옵션을 켜고 다시 실행하세요.");
+		}
 
 		if (purgeBeforeMigrate)
 		{
@@ -202,12 +379,22 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 		return count;
 	}
 
-	private async Task PurgeAsync(CancellationToken cancellationToken)
+	/// <summary>
+	/// 원본에 쓴 임의의 키가 대상에서 보이면 같은 Redis다. 주소 비교는 DNS 별칭이나 클러스터의
+	/// 다른 노드 주소를 구분하지 못해 쓰지 않는다.
+	/// </summary>
+	private async Task<bool> IsSameRedisAsync(IDatabase destinationDb)
 	{
-		IDatabase db = multiplexer.GetDatabase();
-		await foreach (RedisKey key in EnumerateKeysAsync(cancellationToken))
+		IDatabase sourceDb = multiplexer.GetDatabase();
+		string probeKey = RedisKeyNames.RedisBackupProbe.Migration(Guid.NewGuid());
+		await sourceDb.StringSetAsync(probeKey, "1", ProbeTtl);
+		try
 		{
-			await db.KeyDeleteAsync(key);
+			return await destinationDb.KeyExistsAsync(probeKey);
+		}
+		finally
+		{
+			await sourceDb.KeyDeleteAsync(probeKey);
 		}
 	}
 
@@ -216,7 +403,7 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 	/// 자연히 동일하게 동작하고, 향후 Redis Cluster로 확장해도 코드 변경 없이 재사용된다.
 	/// </summary>
 	private async IAsyncEnumerable<RedisKey> EnumerateKeysAsync(
-		[System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+		[EnumeratorCancellation] CancellationToken cancellationToken)
 	{
 		foreach (EndPoint endpoint in multiplexer.GetEndPoints())
 		{
@@ -234,5 +421,6 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 		}
 	}
 
-	private sealed record BackupEntry(string Key, Int64 TtlMs, string Payload);
+	// byte[]는 System.Text.Json이 base64 문자열로 직렬화하므로 파일 형식은 그대로다.
+	private sealed record BackupEntry(string Key, Int64 TtlMs, byte[] Payload);
 }

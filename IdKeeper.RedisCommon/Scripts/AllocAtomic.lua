@@ -53,11 +53,11 @@ if #existing > 0 then
 	-- 쓰기 전에 전량 검증한다. Redis는 스크립트 중간에 error_reply를 내도 이미 수행한 쓰기를
 	-- 롤백하지 않으므로, 검증과 쓰기를 한 루프에 섞으면 부분 갱신이 남는다.
 	for _, id in ipairs(ids) do
-		if redis.call('EXISTS', entryPrefix .. id) == 0 then
-			-- ByRequester에는 남아 있는데 엔트리 해시가 없다(maxmemory eviction, 백업 부분
-			-- 복원 등). 비트맵 비트도 이미 0일 수 있어 HSET으로 되살리면 같은 ID가 다른
-			-- 프로세스에도 나갈 수 있고, 비트를 다시 세우는 복구 역시 이미 발급된 ID를
-			-- 재점유할 위험이 있다. 그래서 복구하지 않고 안전한 409로 떨어뜨린다.
+		if redis.call('HGET', entryPrefix .. id, 'Requester') ~= requester then
+			-- ByRequester에는 남아 있는데 엔트리 해시가 없거나(maxmemory eviction, 백업 부분
+			-- 복원 등) 이미 다른 requester 소유다. 비트맵 비트도 이미 0일 수 있어 HSET으로
+			-- 되살리면 같은 ID가 다른 프로세스에도 나갈 수 있고, 비트를 다시 세우는 복구 역시
+			-- 이미 발급된 ID를 재점유할 위험이 있다. 그래서 복구하지 않고 안전한 409로 떨어뜨린다.
 			return redis.error_reply('ALREADY_EXISTS')
 		end
 	end
@@ -90,6 +90,24 @@ for i = 0, maxBit do
 	local bit = (startBit + i) % total
 	if redis.call('GETBIT', bitmapKey, bit) == 0 then
 		table.insert(found, bit)
+	end
+end
+
+if #found < count then
+	-- 빈 비트가 모자랄 때만 재사용 대기 중인 ID(RemoveAtomic이 반납 처리한 것)를 오래된
+	-- 순서로 당겨 쓴다. 대기는 중복 확률을 낮추는 장치이지 용량을 줄이는 장치가 아니므로,
+	-- 전체 재배포처럼 반납과 할당이 몰릴 때 할당 자체가 실패하지 않게 한다.
+	-- 대기 중인 ID = ExpiryIndex에는 있지만 엔트리 해시가 없는 것. 점수가 미래면 해시만
+	-- 유실된 살아 있는 리스일 수 있으므로 현재 시각까지만 본다.
+	for _, v in ipairs(redis.call('ZRANGEBYSCORE', expiryKey, '-inf', nowAt)) do
+		if #found >= count then
+			break
+		end
+		local id = tonumber(v)
+		if id <= maxBit and redis.call('EXISTS', entryPrefix .. v) == 0
+			and redis.call('GETBIT', bitmapKey, id) == 1 then
+			table.insert(found, id)
+		end
 	end
 end
 

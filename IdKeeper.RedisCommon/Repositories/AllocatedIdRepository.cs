@@ -103,6 +103,7 @@ public sealed class AllocatedIdRepository(
 			RedisKeyNames.AllocatedId.EntryPrefix,
 			updatedAtUtc.ToUnixSeconds(),
 			expiredAtUtc.ToUnixSeconds(),
+			requester,
 		];
 
 		RedisResult result = await Db.ScriptEvaluateAsync(
@@ -125,7 +126,6 @@ public sealed class AllocatedIdRepository(
 	{
 		RedisKey[] keys =
 		[
-			RedisKeyNames.AllocatedId.Bitmap,
 			RedisKeyNames.AllocatedId.ByRequester(requester),
 			RedisKeyNames.AllocatedId.ExpiryIndex,
 		];
@@ -133,6 +133,8 @@ public sealed class AllocatedIdRepository(
 		RedisValue[] values =
 		[
 			RedisKeyNames.AllocatedId.EntryPrefix,
+			requester,
+			DateTime.UtcNow.ToUnixSeconds(),
 		];
 
 		RedisResult result = await Db.ScriptEvaluateAsync(
@@ -184,6 +186,7 @@ public sealed class AllocatedIdRepository(
 		Db.HashSetIfExistsAsync(scripts, RedisKeyNames.AllocatedId.Entry(id),
 			[new("Description", description ?? string.Empty)], cancellationToken);
 
+	/// <summary>재사용 대기 중인(반납됐지만 유예가 지나지 않은) Id도 사용 중으로 센다.</summary>
 	public async Task<Int64> CountOfAllocatedAsync(CancellationToken cancellationToken = default)
 	{
 		RedisValue bitmap = await Db.StringGetAsync(RedisKeyNames.AllocatedId.Bitmap);

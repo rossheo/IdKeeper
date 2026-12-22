@@ -102,6 +102,13 @@ public static class RedisKeyNames
 		public static string Settings => "IdKeeper/RedisBackupSchedule/Settings";
 	}
 
+	// 백업/이관 코드가 잠깐 쓰고 지우는 확인용 키(비정상 종료에 대비해 TTL도 건다).
+	public static class RedisBackupProbe
+	{
+		public static string Import(Guid id) => $"IdKeeper/RedisBackupProbe/Import/{id:N}";
+		public static string Migration(Guid id) => $"IdKeeper/RedisBackupProbe/Migration/{id:N}";
+	}
+
 	public static class SnowflakeLayout
 	{
 		public static string Settings => "IdKeeper/SnowflakeLayout/Settings";

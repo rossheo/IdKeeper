@@ -14,6 +14,9 @@ public static class RedisBackupFileCatalog
 	public const string FilePrefix = "idkeeper-redis-backup-";
 	public const string FileExtension = ".ndjson";
 
+	/// <summary>쓰는 중인 파일의 접미사. 목록·보존 글롭에 걸리지 않아 백업으로 취급되지 않는다.</summary>
+	public const string TempSuffix = ".tmp";
+
 	private const string TimestampFormat = "yyyyMMdd-HHmmss";
 
 	public static string BuildFileName(DateTime utcNow) =>
@@ -46,6 +49,16 @@ public static class RedisBackupFileCatalog
 		return DateTime.TryParseExact(
 			trimmed, TimestampFormat, CultureInfo.InvariantCulture,
 			DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out utc);
+	}
+
+	/// <summary>백업 도중 프로세스가 죽어 남은 임시 파일을 지운다.</summary>
+	public static void DeleteStaleTempFiles(string directory)
+	{
+		foreach (FileInfo file in new DirectoryInfo(directory)
+			.GetFiles($"{FilePrefix}*{FileExtension}{TempSuffix}"))
+		{
+			file.Delete();
+		}
 	}
 
 	/// <summary>
