@@ -208,6 +208,10 @@
 		Snackbar.Add("API Key copied to clipboard!", Severity.Info);
 	}
 
+	// 감사 로그에 남기는 키 식별 정보. 키 원문은 비밀 값이므로 화면과 같은 방식으로 가려서 남긴다.
+	private static string DescribeKey(Int64 id, string? apiKey, string? owner) =>
+		$"Id={id}, ApiKey={MaskConstant.MaskApiKey(apiKey)}, Owner={owner ?? "-"}";
+
 	private async Task GenerateNewApiKeyAsync()
 	{
 		string apiKey = XApiKeyGenerator.GetIdKeeperApiKey();
@@ -224,7 +228,8 @@
 				return;
 			}
 
-			await AuditLogRepository.AppendAsync(AuditLogAction.XApiKeyCreated, ownerName);
+			await AuditLogRepository.AppendAsync(
+				AuditLogAction.XApiKeyCreated, ownerName, detail: DescribeKey(id.Value, apiKey, ownerName));
 
 			XApiKey? created = await XApiKeyRepository.GetAsync(id.Value);
 			if (created is not null)
@@ -257,7 +262,9 @@
 		}
 
 		await XApiKeyRepository.DeleteAsync(id);
-		await AuditLogRepository.AppendAsync(AuditLogAction.XApiKeyDeleted, _currentUserName);
+		await AuditLogRepository.AppendAsync(
+			AuditLogAction.XApiKeyDeleted, _currentUserName,
+			detail: DescribeKey(existing.Id, existing.ApiKey, existing.Owner));
 
 		Int32 index = _items.FindIndex(x => x.Id == id);
 		if (index >= 0)
@@ -302,10 +309,11 @@
 				return;
 			}
 
-			await AuditLogRepository.AppendAsync(
-				AuditLogAction.XApiKeyDescriptionUpdated, _currentUserName, detail: description);
-
 			var local = _items.FirstOrDefault(x => x.Id == id);
+			await AuditLogRepository.AppendAsync(
+				AuditLogAction.XApiKeyDescriptionUpdated, _currentUserName,
+				detail: $"{DescribeKey(id, local?.ApiKey, local?.Owner)}, Description={description ?? "null"}");
+
 			if (local != null)
 				local.Description = description;
 
@@ -371,11 +379,12 @@
 				return;
 			}
 
+			var localItem = _items.FirstOrDefault(x => x.Id == id);
 			await AuditLogRepository.AppendAsync(
 				AuditLogAction.XApiKeyExpiredUpdated, _currentUserName,
-				detail: expiredAtUtc?.ToString("yyyy-MM-dd") ?? "null");
+				detail: $"{DescribeKey(id, localItem?.ApiKey, localItem?.Owner)}, " +
+					$"ExpiredAtUtc={expiredAtUtc?.ToString("yyyy-MM-dd HH:mm") ?? "null"}");
 
-			var localItem = _items.FirstOrDefault(x => x.Id == id);
 			if (localItem is not null)
 				localItem.ExpiredAtUtc = expiredAtUtc;
 
