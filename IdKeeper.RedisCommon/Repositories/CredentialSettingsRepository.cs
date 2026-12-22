@@ -81,12 +81,8 @@ public sealed class CredentialSettingsRepository(
 		return protectedValue.IsNullOrEmpty ? null : _protector.Unprotect((string)protectedValue!);
 	}
 
-	/// <summary>Discord 웹훅을 설정한 모든 사용자의 복호화된 웹훅 URL 목록. 알림 발송 시에만 사용한다.</summary>
-	public async Task<List<string>> GetAllDiscordWebhookUrlsAsync(CancellationToken cancellationToken = default) =>
-		[.. (await GetAllDiscordWebhooksAsync(cancellationToken)).Select(webhook => webhook.Url)];
-
 	/// <summary>
-	/// Discord 웹훅을 설정한 사용자별 복호화된 웹훅. 탈퇴한 사용자와 복호화할 수 없는 웹훅은 제외해,
+	/// Discord 웹훅을 설정한 사용자별 복호화된 웹훅. 알림 발송 시에만 사용한다. 탈퇴한 사용자와 복호화할 수 없는 웹훅은 제외해,
 	/// 한 건의 문제로 나머지 사용자의 알림까지 막히지 않게 한다.
 	/// </summary>
 	public async Task<List<DiscordWebhook>> GetAllDiscordWebhooksAsync(CancellationToken cancellationToken = default)

@@ -1,5 +1,6 @@
 using IdKeeper.Common.Constants;
 using IdKeeper.Database.Redis.Repositories;
+using IdKeeper.Web.Notifications;
 using TickerQ.Utilities.Base;
 
 namespace IdKeeper.Web.Jobs;
@@ -8,9 +9,8 @@ namespace IdKeeper.Web.Jobs;
 public class CapacityAlertJob(
 	ILogger<CapacityAlertJob> logger,
 	AllocatedIdRepository allocatedIdRepository,
-	CredentialSettingsRepository credentialSettingsRepository,
 	SnowflakeLayoutHolder snowflakeLayoutHolder,
-	IHttpClientFactory httpClientFactory)
+	DiscordWebhookSender discordWebhookSender)
 {
 	public static class FunctionNames
 	{
@@ -35,42 +35,15 @@ public class CapacityAlertJob(
 				return;
 			}
 
-			List<string> webhookUrls =
-				await credentialSettingsRepository.GetAllDiscordWebhookUrlsAsync(cancellationToken);
-			if (webhookUrls.Count == 0)
-			{
-				logger.LogWarning(
-					"{FunctionName}: RemainingPercent={RemainingPercent:F1} but no Discord webhook is configured.",
-					FunctionNames.CapacityAlert, remainingPercent);
-				return;
-			}
-
 			string message = $"⚠️ IdKeeper Node ID 여유가 {remainingPercent:F1}%로 낮습니다. " +
 				$"(사용 {used:N0} / 전체 {total:N0})";
 
-			HttpClient client = httpClientFactory.CreateClient(nameof(CapacityAlertJob));
-			foreach (string webhookUrl in webhookUrls)
-			{
-				try
-				{
-					HttpResponseMessage response = await client.PostAsJsonAsync(
-						webhookUrl, new { content = message }, cancellationToken);
-					if (!response.IsSuccessStatusCode)
-					{
-						logger.LogWarning("{FunctionName}: Discord webhook responded with {StatusCode}.",
-							FunctionNames.CapacityAlert, response.StatusCode);
-					}
-				}
-				catch (Exception ex)
-				{
-					logger.LogError(ex, "{FunctionName}: Failed to send a Discord webhook.",
-						FunctionNames.CapacityAlert);
-				}
-			}
-
+			Int32 sentCount = await discordWebhookSender.BroadcastAsync(
+				FunctionNames.CapacityAlert, message, cancellationToken);
 			logger.LogInformation(
-				"{FunctionName} sent a low-capacity alert to {Count} webhook(s). RemainingPercent={RemainingPercent:F1}",
-				FunctionNames.CapacityAlert, webhookUrls.Count, remainingPercent);
+				"{FunctionName} sent a low-capacity alert to {Count} webhook(s)." +
+				" RemainingPercent={RemainingPercent:F1}",
+				FunctionNames.CapacityAlert, sentCount, remainingPercent);
 		}
 		catch (Exception ex)
 		{

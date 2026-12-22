@@ -1,6 +1,7 @@
 using IdKeeper.Common.Constants;
 using IdKeeper.Database.Redis.Models;
 using IdKeeper.Database.Redis.Repositories;
+using IdKeeper.Web.Notifications;
 using TickerQ.Utilities.Base;
 
 namespace IdKeeper.Web.Jobs;
@@ -13,8 +14,7 @@ namespace IdKeeper.Web.Jobs;
 public class XApiKeyExpiryAlertJob(
 	ILogger<XApiKeyExpiryAlertJob> logger,
 	XApiKeyRepository xApiKeyRepository,
-	CredentialSettingsRepository credentialSettingsRepository,
-	IHttpClientFactory httpClientFactory)
+	DiscordWebhookSender discordWebhookSender)
 {
 	public static class FunctionNames
 	{
@@ -46,41 +46,13 @@ public class XApiKeyExpiryAlertJob(
 				return;
 			}
 
-			List<string> webhookUrls =
-				await credentialSettingsRepository.GetAllDiscordWebhookUrlsAsync(cancellationToken);
-			if (webhookUrls.Count == 0)
-			{
-				logger.LogWarning(
-					"{FunctionName}: {Count} key(s) expiring within 7 days but no Discord webhook is configured.",
-					FunctionNames.XApiKeyExpiryAlert, expiringKeys.Count);
-				return;
-			}
-
 			string message = BuildMessage(expiringKeys);
 
-			HttpClient client = httpClientFactory.CreateClient(nameof(XApiKeyExpiryAlertJob));
-			foreach (string webhookUrl in webhookUrls)
-			{
-				try
-				{
-					HttpResponseMessage response = await client.PostAsJsonAsync(
-						webhookUrl, new { content = message }, cancellationToken);
-					if (!response.IsSuccessStatusCode)
-					{
-						logger.LogWarning("{FunctionName}: Discord webhook responded with {StatusCode}.",
-							FunctionNames.XApiKeyExpiryAlert, response.StatusCode);
-					}
-				}
-				catch (Exception ex)
-				{
-					logger.LogError(ex, "{FunctionName}: Failed to send a Discord webhook.",
-						FunctionNames.XApiKeyExpiryAlert);
-				}
-			}
-
+			Int32 sentCount = await discordWebhookSender.BroadcastAsync(
+				FunctionNames.XApiKeyExpiryAlert, message, cancellationToken);
 			logger.LogInformation(
 				"{FunctionName} sent an expiry alert for {KeyCount} key(s) to {WebhookCount} webhook(s).",
-				FunctionNames.XApiKeyExpiryAlert, expiringKeys.Count, webhookUrls.Count);
+				FunctionNames.XApiKeyExpiryAlert, expiringKeys.Count, sentCount);
 		}
 		catch (Exception ex)
 		{

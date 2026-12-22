@@ -37,24 +37,15 @@ public sealed class GlobalExceptionHandler(
 
 	private static Int32 GetStatusCodeForException(Exception exception)
 	{
-		string exceptionTypeName = exception.GetType().Name;
-
 		return exception switch
 		{
 			ArgumentException => StatusCodes.Status400BadRequest,
 			KeyNotFoundException => StatusCodes.Status404NotFound,
 			UnauthorizedAccessException => StatusCodes.Status401Unauthorized,
 			ApplicationException => StatusCodes.Status400BadRequest,
-			_ => exceptionTypeName switch
-			{
-				"ValidationException" => StatusCodes.Status400BadRequest,
-				"FluentValidation.ValidationException" => StatusCodes.Status400BadRequest,
-
-				"DbUpdateConcurrencyException" => StatusCodes.Status409Conflict,
-				"DbUpdateException" => StatusCodes.Status409Conflict,
-
-				_ => StatusCodes.Status500InternalServerError
-			}
+			// 이 프로젝트가 FluentValidation을 참조하지 않도록 이름으로 비교한다.
+			_ when exception.GetType().Name == "ValidationException" => StatusCodes.Status400BadRequest,
+			_ => StatusCodes.Status500InternalServerError
 		};
 	}
 
@@ -63,7 +54,6 @@ public sealed class GlobalExceptionHandler(
 		StatusCodes.Status400BadRequest => "Bad Request",
 		StatusCodes.Status401Unauthorized => "Unauthorized",
 		StatusCodes.Status404NotFound => "Not Found",
-		StatusCodes.Status409Conflict => "Conflict",
 		_ => "Internal Server Error"
 	};
 
@@ -81,7 +71,6 @@ public sealed class GlobalExceptionHandler(
 			StatusCodes.Status400BadRequest => "The request contains invalid data.",
 			StatusCodes.Status401Unauthorized => "Authentication is required.",
 			StatusCodes.Status404NotFound => "The requested resource was not found.",
-			StatusCodes.Status409Conflict => "A conflict occurred while processing the request.",
 			_ => "An internal error occurred. Please try again later."
 		};
 	}

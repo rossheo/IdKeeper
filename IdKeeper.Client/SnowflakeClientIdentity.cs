@@ -7,10 +7,9 @@ namespace IdKeeper.Client;
 /// 이 프로세스를 IdKeeper 서버에 식별시키는 값(requester)을 산출한다.
 /// 형식은 <c>{machineId}|{PID}|{프로세스시작시각UnixMs}</c>.
 ///
-/// 서버 쪽 IdKeeper.Common.MachineConstant와 목적이 같지만 구현이 다르다. 그쪽은 Linux에서
-/// /bin/sh로 grep·sed·awk를 실행하는데, <b>distroless 이미지에는 셸이 없어</b> 네 번의 프로세스
-/// 생성이 모두 실패한 뒤 폴백된다. 남의 애플리케이션에 임베드되는 라이브러리가 기동할 때마다
-/// 셸을 띄우는 건 이식성·보안 양쪽에서 부적절하므로, 여기서는 /proc 파일을 직접 읽는다.
+/// 셸 명령(grep·sed 등)을 쓰지 않고 /proc 파일을 직접 읽는다. <b>distroless 이미지에는 셸이
+/// 없고</b>, 남의 애플리케이션에 임베드되는 라이브러리가 기동할 때마다 셸을 띄우는 건
+/// 이식성·보안 양쪽에서 부적절하다.
 /// </summary>
 public static class SnowflakeClientIdentity
 {

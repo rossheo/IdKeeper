@@ -6,9 +6,8 @@
 @inject SnowflakeLayoutHolder SnowflakeLayoutHolder
 @inject AllocatedIdRepository AllocatedIdRepository
 @inject FeatureSwitchRepository FeatureSwitchRepository
-@inject CredentialSettingsRepository CredentialSettingsRepository
 @inject AuditLogRepository AuditLogRepository
-@inject IHttpClientFactory HttpClientFactory
+@inject DiscordWebhookSender DiscordWebhookSender
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject ISnackbar Snackbar
 @inject IDialogService DialogService
@@ -233,11 +232,6 @@
 
 	private async Task SendDiscordNotificationAsync(SnowflakeLayout previous, SnowflakeLayout next)
 	{
-		List<string> webhookUrls = await CredentialSettingsRepository.GetAllDiscordWebhookUrlsAsync();
-		if (webhookUrls.Count == 0)
-		{
-			return;
-		}
 
 		string message = "⚠️ IdKeeper Snowflake 레이아웃이 변경되었습니다. " +
 			$"Timestamp={previous.BitCountOfTimestamp}→{next.BitCountOfTimestamp}, " +
@@ -246,22 +240,14 @@
 			$"기준연도={previous.BaseDateTimeStartYear}→{next.BaseDateTimeStartYear}. " +
 			"반영하려면 관련 프로세스를 재시작하세요.";
 
-		HttpClient client = HttpClientFactory.CreateClient(nameof(SnowflakeLayoutSettings));
-		foreach (string webhookUrl in webhookUrls)
+		try
 		{
-			try
-			{
-				HttpResponseMessage response = await client.PostAsJsonAsync(webhookUrl, new { content = message });
-				if (!response.IsSuccessStatusCode)
-				{
-					Logger.LogWarning("SnowflakeLayoutChanged Discord webhook responded with {StatusCode}.",
-						response.StatusCode);
-				}
-			}
-			catch (Exception ex)
-			{
-				Logger.LogError(ex, "Failed to send a SnowflakeLayoutChanged Discord webhook.");
-			}
+			await DiscordWebhookSender.BroadcastAsync(AuditLogAction.SnowflakeLayoutChanged, message);
+		}
+		catch (Exception ex)
+		{
+			// 레이아웃은 이미 저장됐다. 웹훅 목록을 읽지 못했다고 "저장 실패"로 안내하지 않는다.
+			Logger.LogError(ex, "Failed to notify the Snowflake layout change.");
 		}
 	}
 }

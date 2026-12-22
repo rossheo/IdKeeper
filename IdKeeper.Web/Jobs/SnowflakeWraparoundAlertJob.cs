@@ -1,6 +1,7 @@
 using IdKeeper.Common.Constants;
 using IdKeeper.Database.Redis.Models;
 using IdKeeper.Database.Redis.Repositories;
+using IdKeeper.Web.Notifications;
 using TickerQ.Utilities.Base;
 
 namespace IdKeeper.Web.Jobs;
@@ -17,7 +18,7 @@ public class SnowflakeWraparoundAlertJob(
 	SnowflakeLayoutHolder snowflakeLayoutHolder,
 	SnowflakeWraparoundAlertRepository wraparoundAlertRepository,
 	CredentialSettingsRepository credentialSettingsRepository,
-	IHttpClientFactory httpClientFactory)
+	DiscordWebhookSender discordWebhookSender)
 {
 	public static class FunctionNames
 	{
@@ -90,7 +91,6 @@ public class SnowflakeWraparoundAlertJob(
 			"그 이후에는 타임스탬프가 되돌아가 ID가 과거 ID와 겹치거나 정렬이 깨질 수 있습니다. " +
 			"/snowflakelayout에서 레이아웃을 점검하세요.";
 
-		HttpClient client = httpClientFactory.CreateClient(nameof(SnowflakeWraparoundAlertJob));
 		Int32 sentCount = 0;
 		foreach (DiscordWebhook webhook in webhooks)
 		{
@@ -101,14 +101,10 @@ public class SnowflakeWraparoundAlertJob(
 					continue;
 				}
 
-				using HttpResponseMessage response = await client.PostAsJsonAsync(
-					webhook.Url, new { content = message }, cancellationToken);
-				if (!response.IsSuccessStatusCode)
+				// 실패하면 기록하지 않고 넘어가 다음 실행에서 다시 보낸다.
+				if (!await discordWebhookSender.SendAsync(
+					FunctionNames.SnowflakeWraparoundAlert, webhook, message, cancellationToken))
 				{
-					logger.LogWarning(
-						"{FunctionName}: Discord webhook of user {UserId} responded with {StatusCode}." +
-						" It will be retried in the next run.",
-						FunctionNames.SnowflakeWraparoundAlert, webhook.UserId, response.StatusCode);
 					continue;
 				}
 
@@ -117,7 +113,7 @@ public class SnowflakeWraparoundAlertJob(
 			}
 			catch (Exception ex)
 			{
-				logger.LogError(ex, "{FunctionName}: Failed to send a Discord webhook of user {UserId}.",
+				logger.LogError(ex, "{FunctionName}: Failed to check or record the alert of user {UserId}.",
 					FunctionNames.SnowflakeWraparoundAlert, webhook.UserId);
 			}
 		}

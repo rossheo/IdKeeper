@@ -112,7 +112,6 @@ if (builder.Environment.IsDevelopment())
 
 WebApplication app = builder.Build();
 VersionConstant.Logging(app.Logger);
-MachineConstant.Logging(app.Logger);
 
 // SnowflakeLayoutHolder는 Redis 접근이 필요해 SnowflakeConstant.EnsureValid()의 정적 호출을
 // 여기(app.Build() 이후, DI 준비 시점)로 대체한다. 값은 프로세스 생명주기 동안 고정 —

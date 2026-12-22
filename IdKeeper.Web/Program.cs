@@ -10,6 +10,7 @@ using IdKeeper.Web.Components.Account;
 using IdKeeper.Web.Endpoints;
 using IdKeeper.Web.HostedServices;
 using IdKeeper.Web.Jobs;
+using IdKeeper.Web.Notifications;
 using IdKeeper.Web.Settings;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Server.Circuits;
@@ -37,18 +38,13 @@ builder.Services.AddSetting<RedisBackupSetting>();
 builder.Services.AddSingleton<RedisBackupDiskGate>();
 builder.Services.AddSingleton<RedisBackupJob>();
 builder.Services.AddSingleton<CredentialSettingsRepository>();
-builder.Services.AddHttpClient(nameof(CapacityAlertJob));
+// 기본 HTTP 로그에는 요청 주소가 그대로 남는데, 웹훅 URL은 비밀 값이므로 로그를 끈다.
+builder.Services.AddHttpClient(nameof(DiscordWebhookSender)).RemoveAllLoggers();
+builder.Services.AddSingleton<DiscordWebhookSender>();
 builder.Services.AddSingleton<CapacityAlertJob>();
-builder.Services.AddHttpClient(nameof(XApiKeyExpiryAlertJob));
 builder.Services.AddSingleton<XApiKeyExpiryAlertJob>();
-builder.Services.AddHttpClient(nameof(SnowflakeWraparoundAlertJob));
 builder.Services.AddSingleton<SnowflakeWraparoundAlertJob>();
-builder.Services.AddHttpClient(nameof(ClockSkewAlertJob));
 builder.Services.AddSingleton<ClockSkewAlertJob>();
-// SnowflakeLayoutSettings.razor의 Discord 알림 전송용 (Program.cs에서 razor 컴포넌트 타입을
-// 직접 참조하지 않도록 리터럴 이름을 쓰고, 페이지 쪽은 nameof(SnowflakeLayoutSettings)로 동일한
-// 이름을 참조한다).
-builder.Services.AddHttpClient("SnowflakeLayoutSettings");
 builder.Services.AddTickerQ();
 
 // Data Protection 키를 Redis에 영속화 (컨테이너 재시작 시 키 유실 방지).
@@ -118,7 +114,6 @@ builder.Services.AddSingleton<SnowflakeLayoutHolder>();
 
 WebApplication app = builder.Build();
 VersionConstant.Logging(app.Logger);
-MachineConstant.Logging(app.Logger);
 
 // SnowflakeLayoutHolder는 Redis 접근이 필요해 SnowflakeConstant.EnsureValid()의 정적 호출을
 // 여기(app.Build() 이후, DI 준비 시점)로 대체한다. 값은 프로세스 생명주기 동안 고정 —

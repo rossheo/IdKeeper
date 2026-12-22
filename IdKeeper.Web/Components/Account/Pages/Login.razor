@@ -10,7 +10,7 @@
 @inject NavigationManager NavigationManager
 @inject IdentityRedirectManager RedirectManager
 @inject CredentialSettingsRepository CredentialSettingsRepository
-@inject IHttpClientFactory HttpClientFactory
+@inject DiscordWebhookSender DiscordWebhookSender
 
 <PageTitle>Log in</PageTitle>
 
@@ -134,12 +134,7 @@
                 : "알 수 없음";
             string message = $"🔒 로그인 5회 실패로 계정이 잠겼습니다: {user.Email}\n해제 예정 시각: {lockoutEndText}";
 
-            HttpClient client = HttpClientFactory.CreateClient(nameof(Login));
-            HttpResponseMessage response = await client.PostAsJsonAsync(webhookUrl, new { content = message });
-            if (!response.IsSuccessStatusCode)
-            {
-                Logger.LogWarning("Lockout Discord webhook responded with {StatusCode}.", response.StatusCode);
-            }
+            await DiscordWebhookSender.SendAsync("Lockout", new DiscordWebhook(user.Id, webhookUrl), message);
         }
         catch (Exception ex)
         {

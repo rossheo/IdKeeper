@@ -1,5 +1,6 @@
 using IdKeeper.Database.Redis.Models;
 using IdKeeper.Database.Redis.Repositories;
+using IdKeeper.Web.Notifications;
 using TickerQ.Utilities.Base;
 
 namespace IdKeeper.Web.Jobs;
@@ -21,8 +22,7 @@ namespace IdKeeper.Web.Jobs;
 public class ClockSkewAlertJob(
 	ILogger<ClockSkewAlertJob> logger,
 	ClockSkewRepository clockSkewRepository,
-	CredentialSettingsRepository credentialSettingsRepository,
-	IHttpClientFactory httpClientFactory)
+	DiscordWebhookSender discordWebhookSender)
 {
 	public static class FunctionNames
 	{
@@ -57,43 +57,14 @@ public class ClockSkewAlertJob(
 			Int32 rejectCount = problems.Count(o => o.Severity == ClockSkewSeverity.Reject);
 			Int32 warnCount = problems.Count - rejectCount;
 
-			List<string> webhookUrls =
-				await credentialSettingsRepository.GetAllDiscordWebhookUrlsAsync(cancellationToken);
-			if (webhookUrls.Count == 0)
-			{
-				logger.LogWarning(
-					"{FunctionName}: {RejectCount} rejected / {WarnCount} warning clients" +
-					" but no Discord webhook is configured.",
-					FunctionNames.ClockSkewAlert, rejectCount, warnCount);
-				return;
-			}
-
 			string message = BuildMessage(problems, rejectCount, warnCount);
 
-			HttpClient client = httpClientFactory.CreateClient(nameof(ClockSkewAlertJob));
-			foreach (string webhookUrl in webhookUrls)
-			{
-				try
-				{
-					HttpResponseMessage response = await client.PostAsJsonAsync(
-						webhookUrl, new { content = message }, cancellationToken);
-					if (!response.IsSuccessStatusCode)
-					{
-						logger.LogWarning("{FunctionName}: Discord webhook responded with {StatusCode}.",
-							FunctionNames.ClockSkewAlert, response.StatusCode);
-					}
-				}
-				catch (Exception ex)
-				{
-					logger.LogError(ex, "{FunctionName}: Failed to send a Discord webhook.",
-						FunctionNames.ClockSkewAlert);
-				}
-			}
-
+			Int32 sentCount = await discordWebhookSender.BroadcastAsync(
+				FunctionNames.ClockSkewAlert, message, cancellationToken);
 			logger.LogInformation(
 				"{FunctionName} sent a clock-skew alert to {Count} webhook(s)." +
 				" Rejected={RejectCount} Warning={WarnCount}",
-				FunctionNames.ClockSkewAlert, webhookUrls.Count, rejectCount, warnCount);
+				FunctionNames.ClockSkewAlert, sentCount, rejectCount, warnCount);
 		}
 		catch (Exception ex)
 		{
