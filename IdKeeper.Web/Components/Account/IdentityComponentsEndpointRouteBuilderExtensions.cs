@@ -8,8 +8,10 @@ namespace Microsoft.AspNetCore.Routing
 {
 	internal static class IdentityComponentsEndpointRouteBuilderExtensions
 	{
-		// These endpoints are required by the Identity Razor components defined in the /Components/Account/Pages directory of this project.
-		public static IEndpointConventionBuilder MapAdditionalIdentityEndpoints(this IEndpointRouteBuilder endpoints)
+		// These endpoints are required by the Identity Razor components defined in the
+		// /Components/Account/Pages directory of this project.
+		public static IEndpointConventionBuilder MapAdditionalIdentityEndpoints(
+			this IEndpointRouteBuilder endpoints)
 		{
 			ArgumentNullException.ThrowIfNull(endpoints);
 
@@ -37,11 +39,13 @@ namespace Microsoft.AspNetCore.Routing
 				var user = await userManager.GetUserAsync(context.User);
 				if (user is null)
 				{
-					return Results.NotFound($"Unable to load user with ID '{userManager.GetUserId(context.User)}'.");
+					return Results.NotFound(
+						$"Unable to load user with ID '{userManager.GetUserId(context.User)}'.");
 				}
 
 				var userId = await userManager.GetUserIdAsync(user);
-				downloadLogger.LogInformation("User with ID '{UserId}' asked for their personal data.", userId);
+				downloadLogger.LogInformation(
+					"User with ID '{UserId}' asked for their personal data.", userId);
 
 				var personalData = new Dictionary<string, string>();
 				var personalDataProps = typeof(IdentityUser).GetProperties().Where(
@@ -53,8 +57,10 @@ namespace Microsoft.AspNetCore.Routing
 
 				var fileBytes = JsonSerializer.SerializeToUtf8Bytes(personalData);
 
-				context.Response.Headers.TryAdd("Content-Disposition", "attachment; filename=PersonalData.json");
-				return TypedResults.File(fileBytes, contentType: "application/json", fileDownloadName: "PersonalData.json");
+				context.Response.Headers.TryAdd(
+					"Content-Disposition", "attachment; filename=PersonalData.json");
+				return TypedResults.File(
+					fileBytes, contentType: "application/json", fileDownloadName: "PersonalData.json");
 			});
 
 			return accountGroup;

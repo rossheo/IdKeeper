@@ -16,83 +16,92 @@
 <StatusMessage Message="@message" />
 
 <MudAlert Severity="Severity.Error" Variant="Variant.Text">
-    Deleting this data will permanently remove your account, and this cannot be recovered.
+	Deleting this data will permanently remove your account, and this cannot be recovered.
 </MudAlert>
 
 <EditForm Model="Input" FormName="delete-user" OnValidSubmit="OnValidSubmitAsync" method="post">
-    <DataAnnotationsValidator />
+	<DataAnnotationsValidator />
 
-    <MudGrid>
-        @if (requirePassword)
-        {
-            <MudItem md="12">
-                <MudStaticTextField For="@(() => Input.Password)" @bind-Value="Input.Password" InputType="InputType.Password"
-                                    Label="Password" Placeholder="password" HelperText="Please enter your current password."
-                                    UserAttributes="@(new() { { "autocomplete", "current-password" }, { "aria-required", "true" } } )" />
-            </MudItem>
-        }
-        <MudItem md="12">
-            <MudStaticButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" FormAction="FormAction.Submit">Delete data and close my account</MudStaticButton>
-        </MudItem>
-    </MudGrid>
+	<MudGrid>
+		@if (requirePassword)
+		{
+			<MudItem md="12">
+				<MudStaticTextField For="@(() => Input.Password)" @bind-Value="Input.Password"
+									InputType="InputType.Password"
+									Label="Password" Placeholder="password"
+									HelperText="Please enter your current password."
+									UserAttributes="@(new()
+									{
+										{ "autocomplete", "current-password" },
+										{ "aria-required", "true" }
+									})" />
+			</MudItem>
+		}
+		<MudItem md="12">
+			<MudStaticButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+					FormAction="FormAction.Submit">
+				Delete data and close my account
+			</MudStaticButton>
+		</MudItem>
+	</MudGrid>
 </EditForm>
 
 @code {
-    private string? message;
-    private IdentityUser? user;
-    private bool requirePassword;
+	private string? message;
+	private IdentityUser? user;
+	private bool requirePassword;
 
-    [CascadingParameter]
-    private HttpContext HttpContext { get; set; } = default!;
+	[CascadingParameter]
+	private HttpContext HttpContext { get; set; } = default!;
 
-    [SupplyParameterFromForm]
-    private InputModel Input { get; set; } = default!;
+	[SupplyParameterFromForm]
+	private InputModel Input { get; set; } = default!;
 
-    protected override async Task OnInitializedAsync()
-    {
-        Input ??= new();
-        user = await UserManager.GetUserAsync(HttpContext.User);
-        if (user is null)
-        {
-            RedirectManager.RedirectToInvalidUser(UserManager, HttpContext);
-            return;
-        }
-        requirePassword = await UserManager.HasPasswordAsync(user);
-    }
+	protected override async Task OnInitializedAsync()
+	{
+		Input ??= new();
+		user = await UserManager.GetUserAsync(HttpContext.User);
+		if (user is null)
+		{
+			RedirectManager.RedirectToInvalidUser(UserManager, HttpContext);
+			return;
+		}
+		requirePassword = await UserManager.HasPasswordAsync(user);
+	}
 
-    private async Task OnValidSubmitAsync()
-    {
-        if (user is null)
-        {
-            RedirectManager.RedirectToInvalidUser(UserManager, HttpContext);
-            return;
-        }
+	private async Task OnValidSubmitAsync()
+	{
+		if (user is null)
+		{
+			RedirectManager.RedirectToInvalidUser(UserManager, HttpContext);
+			return;
+		}
 
-        if (requirePassword && !await UserManager.CheckPasswordAsync(user, Input.Password))
-        {
-            message = "Error: Incorrect password.";
-            return;
-        }
+		if (requirePassword && !await UserManager.CheckPasswordAsync(user, Input.Password))
+		{
+			message = "Error: Incorrect password.";
+			return;
+		}
 
-        var result = await LastAdministratorGuard.ExecuteAsync(
-            UserManager, user, () => UserManager.DeleteAsync(user));
-        if (!result.Succeeded)
-        {
-            message = $"Error: {string.Join(", ", result.Errors.Select(e => e.Description))}";
-            return;
-        }
+		var result = await LastAdministratorGuard.ExecuteAsync(
+			UserManager, user, () => UserManager.DeleteAsync(user));
+		if (!result.Succeeded)
+		{
+			message = $"Error: {string.Join(", ", result.Errors.Select(e => e.Description))}";
+			return;
+		}
 
-        await SignInManager.SignOutAsync();
+		await SignInManager.SignOutAsync();
 
-        var userId = await UserManager.GetUserIdAsync(user);
-        Logger.LogInformation("User with ID '{UserId}' deleted themselves.", userId);
+		var userId = await UserManager.GetUserIdAsync(user);
+		Logger.LogInformation("User with ID '{UserId}' deleted themselves.", userId);
 
-        RedirectManager.RedirectToCurrentPage();
-    }
+		RedirectManager.RedirectToCurrentPage();
+	}
 
-    private sealed class InputModel
-    {
-        [DataType(DataType.Password)]
-        public string Password { get; set; } = "";
-    }
+	private sealed class InputModel
+	{
+		[DataType(DataType.Password)]
+		public string Password { get; set; } = "";
+	}
 }

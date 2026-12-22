@@ -13,7 +13,7 @@ public sealed class ProtobufBlockedIntegerOutputFormatter : OutputFormatter
 		SupportedMediaTypes.Add(MediaTypeHeaderValue.Parse("application/x-protobuf"));
 	}
 
-	protected override Boolean CanWriteType(Type? type)
+	protected override bool CanWriteType(Type? type)
 		=> type == typeof(SnowflakeIdResponseV1Alloc);
 
 	public override async Task WriteResponseBodyAsync(OutputFormatterWriteContext context)

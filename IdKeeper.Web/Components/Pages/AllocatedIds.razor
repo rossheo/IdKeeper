@@ -70,7 +70,8 @@
 				<PropertyColumn Property="x => x.ExpiredAtUtc"
 								Title=@DateTimeConstant.ConvertTitle("Expired", _useKst)>
 					<CellTemplate Context="cellContext">
-						@($"{DateTimeConstant.ConvertDateTime(cellContext.Item.ExpiredAtUtc, _useKst)} ({DateTimeConstant.GetRemainTime(cellContext.Item.ExpiredAtUtc)})")
+						@(DateTimeConstant.ConvertDateTime(cellContext.Item.ExpiredAtUtc, _useKst) +
+							$" ({DateTimeConstant.GetRemainTime(cellContext.Item.ExpiredAtUtc)})")
 					</CellTemplate>
 				</PropertyColumn>
 
@@ -81,7 +82,8 @@
 								   Disabled="(!_isAdmin) || _updatingIds.Contains(cellContext.Item.Id)"
 								   Color="Color.Primary"
 								   Value="cellContext.Item.IgnoreExpire"
-								   ValueChanged="@(async (bool isChecked) => await OnIgnoreExpireChangedAsync(cellContext.Item, isChecked))" />
+								   ValueChanged="@(async (bool isChecked) =>
+									   await OnIgnoreExpireChangedAsync(cellContext.Item, isChecked))" />
 					</CellTemplate>
 				</PropertyColumn>
 

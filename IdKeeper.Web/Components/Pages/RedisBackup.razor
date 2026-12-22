@@ -91,7 +91,8 @@
 					</MudText>
 				}
 
-				<MudCheckBox T="bool" @bind-Value="_purgeBeforeImport" Label="파일에 없는 기존 키 삭제" Color="Color.Warning" />
+				<MudCheckBox T="bool" @bind-Value="_purgeBeforeImport"
+							  Label="파일에 없는 기존 키 삭제" Color="Color.Warning" />
 
 				<MudButton Variant="Variant.Filled"
 						   Color="Color.Error"
@@ -111,7 +112,8 @@
 		<MudPaper Elevation="2" Class="pa-4">
 			<MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-2">
 				<MudText Typo="Typo.h6">백업 목록</MudText>
-				<MudIconButton Icon="@Icons.Material.Filled.Refresh" OnClick="RefreshScheduledBackupsAsync" />
+				<MudIconButton Icon="@Icons.Material.Filled.Refresh"
+							   OnClick="RefreshScheduledBackupsAsync" />
 			</MudStack>
 			<MudText Typo="Typo.body2" Class="mb-4" Color="Color.Secondary">
 				디스크에 저장된 예약/수동 백업 파일 목록입니다. 위 "파일에 없는 기존 키 삭제" 설정을 그대로 사용합니다.
@@ -129,7 +131,8 @@
 						  Breakpoint="Breakpoint.Sm"
 						  Class="mudblazor-table-no-border"
 						  RowClassFunc="@((row, _) => GetSelectedRowClass(row))"
-						  OnRowClick="@((TableRowClickEventArgs<BackupRow> args) => SelectScheduledRow(args.Item!))">
+						  OnRowClick="@((TableRowClickEventArgs<BackupRow> args) =>
+							  SelectScheduledRow(args.Item!))">
 					<HeaderContent>
 						<MudTh>파일</MudTh>
 						<MudTh>Description</MudTh>
@@ -162,7 +165,9 @@
 							{
 								<MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
 									<MudText Typo="Typo.body2">
-										@(string.IsNullOrWhiteSpace(context.Description) ? "-" : context.Description)
+										@(string.IsNullOrWhiteSpace(context.Description)
+											? "-"
+											: context.Description)
 									</MudText>
 									<MudIconButton Icon="@Icons.Material.Filled.Edit"
 												   Color="Color.Primary"
@@ -221,8 +226,10 @@
 
 			<MudStack Spacing="2">
 				<MudStack Row="true" Spacing="2">
-					<MudTextField T="string" @bind-Value="_migrationHost" Label="Host" Style="min-width: 260px;" />
-					<MudNumericField T="Int32" @bind-Value="_migrationPort" Label="Port" Style="max-width: 120px;" />
+					<MudTextField T="string" @bind-Value="_migrationHost"
+								  Label="Host" Style="min-width: 260px;" />
+					<MudNumericField T="Int32" @bind-Value="_migrationPort"
+									Label="Port" Style="max-width: 120px;" />
 					<MudTextField T="string" @bind-Value="_migrationPassword" Label="Password"
 								   InputType="InputType.Password" Style="min-width: 200px;" />
 				</MudStack>
@@ -237,14 +244,16 @@
 
 					@if (_connectionTestResult is not null)
 					{
-						<MudText Typo="Typo.body2" Color="@(_connectionTestResult.Value ? Color.Success : Color.Error)">
+						<MudText Typo="Typo.body2"
+									 Color="@(_connectionTestResult.Value ? Color.Success : Color.Error)">
 							@(_connectionTestResult.Value ? "연결 성공" : $"연결 실패: {_connectionTestError}")
 						</MudText>
 					}
 				</MudStack>
 
 				<MudCheckBox T="bool" @bind-Value="_purgeBeforeMigrate" Color="Color.Warning"
-							  Label="@($"마이그레이션 전 대상 Redis의 {RedisKeyNames.AllKeysPattern} 전체 삭제(완전 미러링)")" />
+							  Label="@($"마이그레이션 전 대상 Redis의 {RedisKeyNames.AllKeysPattern} " +
+								  "전체 삭제(완전 미러링)")" />
 
 				<MudButton Variant="Variant.Filled"
 						   Color="Color.Error"
@@ -323,7 +332,12 @@
 		{
 			RedisBackupFileMetadata metadata =
 				await RedisBackupMetadataStore.GetAsync(RedisBackupSetting.RedisBackupDirectory, file.Name);
-			rows.Add(new BackupRow { File = file, Description = metadata.Description, Keep = metadata.Keep });
+			rows.Add(new BackupRow
+			{
+				File = file,
+				Description = metadata.Description,
+				Keep = metadata.Keep
+			});
 		}
 		_scheduledBackups = rows;
 
@@ -460,7 +474,8 @@
 		try
 		{
 			RedisBackupSchedule schedule = await RedisBackupScheduleRepository.GetAsync();
-			Int32 count = await RedisBackupJob.RunBackupAsync(schedule.RetentionCount, CancellationToken.None);
+			Int32 count = await RedisBackupJob.RunBackupAsync(
+				schedule.RetentionCount, CancellationToken.None);
 
 			await AuditLogRepository.AppendAsync(
 				AuditLogAction.RedisBackupExported, _actor,
@@ -533,7 +548,8 @@
 	}
 
 	/// <summary>업로드 파일과 디스크 백업의 복원이 공유하는 확인·실행·감사 로그 흐름.</summary>
-	private async Task<bool> ConfirmAndImportAsync(string source, string auditSource, Func<Stream> openStream)
+	private async Task<bool> ConfirmAndImportAsync(
+		string source, string auditSource, Func<Stream> openStream)
 	{
 		bool purge = _purgeBeforeImport;
 		Int32 currentKeyCount = await RedisBackupService.CountKeysAsync();
@@ -632,7 +648,8 @@
 		}
 	}
 
-	private async Task<RedisForeignKeyHandling?> SelectForeignKeyHandlingAsync(RedisForeignKeyException conflict)
+	private async Task<RedisForeignKeyHandling?> SelectForeignKeyHandlingAsync(
+		RedisForeignKeyException conflict)
 	{
 		string samples = string.Join(", ", conflict.SampleKeys);
 		if (conflict.ForeignKeyCount > conflict.SampleKeys.Count)
@@ -766,7 +783,8 @@
 		}
 	}
 
-	private async Task<bool> ConfirmForceMigrateAsync(string target, RedisMigrationConflictException conflict)
+	private async Task<bool> ConfirmForceMigrateAsync(
+		string target, RedisMigrationConflictException conflict)
 	{
 		string message =
 			$"{target}에 노드 Id 할당이 {conflict.DestinationCount}개 있고, " +
@@ -788,6 +806,7 @@
 
 		string path = _selectedScheduledFile;
 		string fileName = Path.GetFileName(path);
-		await ConfirmAndImportAsync($"\"{fileName}\"의 키", $"scheduled:{fileName}", () => File.OpenRead(path));
+		await ConfirmAndImportAsync(
+			$"\"{fileName}\"의 키", $"scheduled:{fileName}", () => File.OpenRead(path));
 	}
 }

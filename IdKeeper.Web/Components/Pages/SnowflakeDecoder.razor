@@ -38,7 +38,8 @@
 
 		@if (_error is not null)
 		{
-			<MudAlert Severity="Severity.Error" ShowCloseIcon="true" CloseIconClicked="@(() => _error = null)">
+			<MudAlert Severity="Severity.Error" ShowCloseIcon="true"
+					  CloseIconClicked="@(() => _error = null)">
 				@_error
 			</MudAlert>
 		}
@@ -57,12 +58,15 @@
 					<MudItem xs="12" sm="6">
 						<MudPaper Outlined="true" Class="pa-4">
 							<MudStack Spacing="1">
-								<MudText Typo="Typo.caption" Color="Color.Secondary">Generated At (UTC)</MudText>
+								<MudText Typo="Typo.caption" Color="Color.Secondary">
+									Generated At (UTC)
+								</MudText>
 								<MudText Typo="Typo.body1">
 									@_result.GeneratedAtUtc.ToString("yyyy-MM-dd HH:mm:ss.fff")
 								</MudText>
 								<MudText Typo="Typo.caption" Color="Color.Tertiary">
-									KST: @DateTimeConstant.ToKst(_result.GeneratedAtUtc).ToString("yyyy-MM-dd HH:mm:ss.fff")
+									KST: @(DateTimeConstant.ToKst(_result.GeneratedAtUtc)
+										.ToString("yyyy-MM-dd HH:mm:ss.fff"))
 								</MudText>
 							</MudStack>
 						</MudPaper>
@@ -76,7 +80,8 @@
 								</MudText>
 								<MudText Typo="Typo.body1">@_result.TimestampMs ms</MudText>
 								<MudText Typo="Typo.caption" Color="Color.Tertiary">
-									Epoch: @SnowflakeLayoutHolder.Current.BaseDateTime.ToString("yyyy-MM-dd HH:mm:ss") UTC
+									Epoch: @(SnowflakeLayoutHolder.Current.BaseDateTime
+										.ToString("yyyy-MM-dd HH:mm:ss")) UTC
 								</MudText>
 							</MudStack>
 						</MudPaper>
@@ -107,20 +112,29 @@
 					<MudItem xs="12">
 						@if (_result.AllocatedId is not null)
 						{
-							<MudPaper Outlined="true" Class="pa-4" Style="border-color: var(--mud-palette-success);">
+							<MudPaper Outlined="true" Class="pa-4"
+									  Style="border-color: var(--mud-palette-success);">
 								<MudStack Spacing="1">
 									<MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
-										<MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Size="Size.Small" />
-										<MudText Typo="Typo.caption" Color="Color.Success">Node ID Requester (현재 할당됨)</MudText>
+										<MudIcon Icon="@Icons.Material.Filled.CheckCircle"
+												 Color="Color.Success" Size="Size.Small" />
+										<MudText Typo="Typo.caption" Color="Color.Success">
+											Node ID Requester (현재 할당됨)
+										</MudText>
 									</MudStack>
-									<MudText Typo="Typo.body1"><b>@_result.AllocatedId.Requester</b></MudText>
+									<MudText Typo="Typo.body1">
+										<b>@_result.AllocatedId.Requester</b>
+									</MudText>
 									<MudText Typo="Typo.caption" Color="Color.Tertiary">
-										할당: @DateTimeConstant.ConvertDateTime(_result.AllocatedId.CreatedAtUtc, useKst: true)
+										할당: @(DateTimeConstant.ConvertDateTime(
+											_result.AllocatedId.CreatedAtUtc, useKst: true))
 										&nbsp;|&nbsp;
 										만료: @(_result.AllocatedId.IgnoreExpire
 											? "만료 없음"
-											: DateTimeConstant.ConvertDateTime(_result.AllocatedId.ExpiredAtUtc, useKst: true)
-												+ $" ({DateTimeConstant.GetRemainTime(_result.AllocatedId.ExpiredAtUtc)})")
+											: DateTimeConstant.ConvertDateTime(
+												_result.AllocatedId.ExpiredAtUtc, useKst: true) +
+												" (" + DateTimeConstant.GetRemainTime(
+													_result.AllocatedId.ExpiredAtUtc) + ")")
 									</MudText>
 								</MudStack>
 							</MudPaper>
@@ -137,26 +151,39 @@
 
 			<MudPaper Elevation="1" Class="pa-4">
 				<MudText Typo="Typo.subtitle2" Class="mb-2">비트 구성 (63-bit)</MudText>
-				<MudStack Row="true" Spacing="0" Style="font-family: monospace; font-size: 0.75rem; overflow-x: auto;">
+				<MudStack Row="true" Spacing="0"
+						  Style="font-family: monospace; font-size: 0.75rem; overflow-x: auto;">
 					<MudTooltip Text="@($"Timestamp: {_result.TimestampMs}ms")">
 						<MudPaper Outlined="true" Class="pa-2 mr-1"
-								  Style="@($"background: var(--mud-palette-success-lighten); flex: {SnowflakeLayoutHolder.Current.BitCountOfTimestamp}; text-align: center; min-width: 80px;")">
+								  Style="@("background: var(--mud-palette-success-lighten); " +
+									  $"flex: {SnowflakeLayoutHolder.Current.BitCountOfTimestamp}; " +
+									  "text-align: center; min-width: 80px;")">
 							<MudText Typo="Typo.caption">Timestamp</MudText>
-							<MudText Typo="Typo.caption">@SnowflakeLayoutHolder.Current.BitCountOfTimestamp bits</MudText>
+							<MudText Typo="Typo.caption">
+								@SnowflakeLayoutHolder.Current.BitCountOfTimestamp bits
+							</MudText>
 						</MudPaper>
 					</MudTooltip>
 					<MudTooltip Text="@($"Node ID: {_result.NodeId}")">
 						<MudPaper Outlined="true" Class="pa-2 mr-1"
-								  Style="@($"background: var(--mud-palette-info-lighten); flex: {SnowflakeLayoutHolder.Current.BitCountOfNodeId}; text-align: center; min-width: 60px;")">
+								  Style="@("background: var(--mud-palette-info-lighten); " +
+									  $"flex: {SnowflakeLayoutHolder.Current.BitCountOfNodeId}; " +
+									  "text-align: center; min-width: 60px;")">
 							<MudText Typo="Typo.caption">Node ID</MudText>
-							<MudText Typo="Typo.caption">@SnowflakeLayoutHolder.Current.BitCountOfNodeId bits</MudText>
+							<MudText Typo="Typo.caption">
+								@SnowflakeLayoutHolder.Current.BitCountOfNodeId bits
+							</MudText>
 						</MudPaper>
 					</MudTooltip>
 					<MudTooltip Text="@($"Sequence: {_result.SequenceId}")">
 						<MudPaper Outlined="true" Class="pa-2"
-								  Style="@($"background: var(--mud-palette-warning-lighten); flex: {SnowflakeLayoutHolder.Current.BitCountOfSequenceId}; text-align: center; min-width: 60px;")">
+								  Style="@("background: var(--mud-palette-warning-lighten); " +
+									  $"flex: {SnowflakeLayoutHolder.Current.BitCountOfSequenceId}; " +
+									  "text-align: center; min-width: 60px;")">
 							<MudText Typo="Typo.caption">Sequence</MudText>
-							<MudText Typo="Typo.caption">@SnowflakeLayoutHolder.Current.BitCountOfSequenceId bits</MudText>
+							<MudText Typo="Typo.caption">
+								@SnowflakeLayoutHolder.Current.BitCountOfSequenceId bits
+							</MudText>
 						</MudPaper>
 					</MudTooltip>
 				</MudStack>

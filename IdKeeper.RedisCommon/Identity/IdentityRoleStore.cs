@@ -25,7 +25,8 @@ public sealed class IdentityRoleStore(IConnectionMultiplexer multiplexer, LuaScr
 		return Task.CompletedTask;
 	}
 
-	public Task<string?> GetNormalizedRoleNameAsync(IdentityRole role, CancellationToken cancellationToken) =>
+	public Task<string?> GetNormalizedRoleNameAsync(
+		IdentityRole role, CancellationToken cancellationToken) =>
 		Task.FromResult(role.NormalizedName);
 
 	public Task SetNormalizedRoleNameAsync(
@@ -97,9 +98,11 @@ public sealed class IdentityRoleStore(IConnectionMultiplexer multiplexer, LuaScr
 	public async Task<IdentityRole?> FindByIdAsync(string roleId, CancellationToken cancellationToken) =>
 		await LoadAsync(roleId);
 
-	public async Task<IdentityRole?> FindByNameAsync(string normalizedRoleName, CancellationToken cancellationToken)
+	public async Task<IdentityRole?> FindByNameAsync(
+		string normalizedRoleName, CancellationToken cancellationToken)
 	{
-		RedisValue roleId = await Db.StringGetAsync(RedisKeyNames.Identity.RoleByNormalizedName(normalizedRoleName));
+		RedisValue roleId = await Db.StringGetAsync(
+			RedisKeyNames.Identity.RoleByNormalizedName(normalizedRoleName));
 		return roleId.IsNullOrEmpty ? null : await LoadAsync(roleId!);
 	}
 
@@ -111,7 +114,8 @@ public sealed class IdentityRoleStore(IConnectionMultiplexer multiplexer, LuaScr
 			return null;
 		}
 
-		Dictionary<string, string> fields = entries.ToDictionary(e => (string)e.Name!, e => (string)e.Value!);
+		Dictionary<string, string> fields = entries.ToDictionary(
+			e => (string)e.Name!, e => (string)e.Value!);
 		return new IdentityRole
 		{
 			Id = roleId,

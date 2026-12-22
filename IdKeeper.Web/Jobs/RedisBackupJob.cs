@@ -92,7 +92,8 @@ public class RedisBackupJob(
 			HashSet<string> keepFileNames = await metadataStore.GetKeepFileNamesAsync(
 				setting.RedisBackupDirectory, existing, cancellationToken);
 
-			RedisBackupFileCatalog.PruneRetained(setting.RedisBackupDirectory, retentionCount, keepFileNames);
+			RedisBackupFileCatalog.PruneRetained(
+				setting.RedisBackupDirectory, retentionCount, keepFileNames);
 
 			HashSet<string> remaining = [.. RedisBackupFileCatalog
 				.ListSortedDescending(setting.RedisBackupDirectory).Select(f => f.Name)];
@@ -131,7 +132,8 @@ public class RedisBackupJob(
 	}
 
 	// diskGate를 잡은 상태에서만 호출한다.
-	private async Task<(string FileName, Int32 Count)> WriteBackupFileAsync(CancellationToken cancellationToken)
+	private async Task<(string FileName, Int32 Count)> WriteBackupFileAsync(
+		CancellationToken cancellationToken)
 	{
 		Directory.CreateDirectory(setting.RedisBackupDirectory);
 		RedisBackupFileCatalog.DeleteStaleTempFiles(setting.RedisBackupDirectory);

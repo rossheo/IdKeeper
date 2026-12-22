@@ -57,10 +57,12 @@ public sealed class XApiKeyRepository(IConnectionMultiplexer multiplexer, LuaScr
 			RedisKeyNames.XApiKey.All,
 		];
 
-		await Db.ScriptEvaluateAsync(scripts.Load("DeleteXApiKeyAtomic"), keys, [id]).WaitAsync(cancellationToken);
+		await Db.ScriptEvaluateAsync(scripts.Load("DeleteXApiKeyAtomic"), keys, [id])
+			.WaitAsync(cancellationToken);
 	}
 
-	public async Task<XApiKey?> FindByApiKeyAsync(string apiKey, CancellationToken cancellationToken = default)
+	public async Task<XApiKey?> FindByApiKeyAsync(
+		string apiKey, CancellationToken cancellationToken = default)
 	{
 		RedisValue id = await Db.StringGetAsync(RedisKeyNames.XApiKey.ByApiKey(apiKey));
 		return id.IsNullOrEmpty ? null : await GetAsync((Int64)id, cancellationToken);
@@ -74,7 +76,8 @@ public sealed class XApiKeyRepository(IConnectionMultiplexer multiplexer, LuaScr
 	public Task<bool> UpdateExpiredAtAsync(
 		Int64 id, DateTime? expiredAtUtc, CancellationToken cancellationToken = default) =>
 		Db.HashSetIfExistsAsync(scripts, RedisKeyNames.XApiKey.Entry(id),
-			[new("ExpiredAtUtc", expiredAtUtc.ToUnixSeconds() ?? RedisValue.EmptyString)], cancellationToken);
+			[new("ExpiredAtUtc", expiredAtUtc.ToUnixSeconds() ?? RedisValue.EmptyString)],
+			cancellationToken);
 
 	public async Task<XApiKey?> GetAsync(Int64 id, CancellationToken cancellationToken = default)
 	{
@@ -84,13 +87,16 @@ public sealed class XApiKeyRepository(IConnectionMultiplexer multiplexer, LuaScr
 			return null;
 		}
 
-		Dictionary<string, string> fields = entries.ToDictionary(e => (string)e.Name!, e => (string)e.Value!);
+		Dictionary<string, string> fields = entries.ToDictionary(
+			e => (string)e.Name!, e => (string)e.Value!);
 		return new XApiKey
 		{
 			Id = id,
 			ApiKey = fields.GetValueOrDefault("ApiKey", string.Empty),
 			Owner = fields.GetValueOrDefault("Owner", string.Empty),
-			Description = string.IsNullOrEmpty(fields.GetValueOrDefault("Description")) ? null : fields["Description"],
+			Description = string.IsNullOrEmpty(fields.GetValueOrDefault("Description"))
+				? null
+				: fields["Description"],
 			CreatedAtUtc = fields["CreatedAtUtc"].ToUtcDateTime(),
 			ExpiredAtUtc = fields.GetValueOrDefault("ExpiredAtUtc")?.ToUtcDateTimeOrNull(),
 		};

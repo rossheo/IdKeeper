@@ -49,7 +49,8 @@ public class IdKeeperControllerRenew(
 					new IdRecord(id, new DateTimeOffset(success.ExpiredAtUtc, TimeSpan.Zero)))],
 				ExpiresInSeconds = (Int32)setting.LeaseDuration.TotalSeconds
 			}),
-			_ => throw new InvalidOperationException($"Unexpected {nameof(RenewResult)}: {result.GetType()}"),
+			_ => throw new InvalidOperationException(
+				$"Unexpected {nameof(RenewResult)}: {result.GetType()}"),
 		};
 	}
 }

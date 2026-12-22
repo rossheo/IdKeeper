@@ -85,8 +85,11 @@
 				</div>
 
 				<MudStack Spacing="1" Class="mt-4">
-					<MudStack Row="true" Spacing="0" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
-						<MudText Typo="Typo.body2">사용률 <b>@(_idStats.UsedPercent.ToString("F2"))%</b></MudText>
+					<MudStack Row="true" Spacing="0"
+							  AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+						<MudText Typo="Typo.body2">
+							사용률 <b>@(_idStats.UsedPercent.ToString("F2"))%</b>
+						</MudText>
 						<MudText Typo="Typo.body2" Class="mud-text-secondary">
 							여유 @(_idStats.RemainingPercent.ToString("F2"))%
 						</MudText>
@@ -177,16 +180,17 @@
 		_cellBase + " border-radius:6px 0 0 6px;";
 
 	private string TimestampStyle =>
-		$"width:{SnowflakeLayoutHolder.Current.BitCountOfTimestamp * 10}px; background:var(--mud-palette-primary); " +
-		"color:var(--mud-palette-primary-text); " + _cellBase;
+		$"width:{SnowflakeLayoutHolder.Current.BitCountOfTimestamp * 10}px; " +
+		"background:var(--mud-palette-primary); color:var(--mud-palette-primary-text); " + _cellBase;
 
 	private string NodeIdStyle =>
-		$"width:{SnowflakeLayoutHolder.Current.BitCountOfNodeId * 10}px; background:var(--mud-palette-success); " +
-		"color:var(--mud-palette-success-text); " + _cellBase;
+		$"width:{SnowflakeLayoutHolder.Current.BitCountOfNodeId * 10}px; " +
+		"background:var(--mud-palette-success); color:var(--mud-palette-success-text); " + _cellBase;
 
 	private string SequenceStyle =>
-		$"width:{SnowflakeLayoutHolder.Current.BitCountOfSequenceId * 10}px; background:var(--mud-palette-info); " +
-		"color:var(--mud-palette-info-text); " + _cellBase + " border-radius:0 6px 6px 0;";
+		$"width:{SnowflakeLayoutHolder.Current.BitCountOfSequenceId * 10}px; " +
+		"background:var(--mud-palette-info); color:var(--mud-palette-info-text); " +
+		_cellBase + " border-radius:0 6px 6px 0;";
 
 	public string TimeStampTooltip =>
 		$"타임스탬프 · {SnowflakeLayoutHolder.Current.BitCountOfTimestamp}비트 (기준 시점 {_baseDateTime}부터의 밀리초) · " +
@@ -195,10 +199,12 @@
 			: "사실상 무제한");
 
 	public string NodeIdTooltip =>
-		$"노드 Id · {SnowflakeLayoutHolder.Current.BitCountOfNodeId}비트 (DataCenterId + WorkerId) {1 << SnowflakeLayoutHolder.Current.BitCountOfNodeId:#,0}개";
+		$"노드 Id · {SnowflakeLayoutHolder.Current.BitCountOfNodeId}비트 (DataCenterId + WorkerId) " +
+		$"{1 << SnowflakeLayoutHolder.Current.BitCountOfNodeId:#,0}개";
 
 	public string SequenceTooltip =>
-		$"시퀀스 · {SnowflakeLayoutHolder.Current.BitCountOfSequenceId}비트 (같은 ms 내에서 순차적 할당, 초당 최대 {1 << SnowflakeLayoutHolder.Current.BitCountOfSequenceId:#,0}×1,000개)";
+		$"시퀀스 · {SnowflakeLayoutHolder.Current.BitCountOfSequenceId}비트 (같은 ms 내에서 순차적 할당, " +
+		$"초당 최대 {1 << SnowflakeLayoutHolder.Current.BitCountOfSequenceId:#,0}×1,000개)";
 
 	protected override async Task OnInitializedAsync()
 	{

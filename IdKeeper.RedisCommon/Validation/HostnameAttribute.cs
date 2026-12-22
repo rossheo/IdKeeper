@@ -2,7 +2,9 @@ using System.ComponentModel.DataAnnotations;
 
 namespace IdKeeper.Database.Redis.Validation;
 
-[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field | AttributeTargets.Parameter, AllowMultiple = false)]
+[AttributeUsage(
+	AttributeTargets.Property | AttributeTargets.Field | AttributeTargets.Parameter,
+	AllowMultiple = false)]
 public sealed class HostnameAttribute : ValidationAttribute
 {
 	public HostnameAttribute()

@@ -60,7 +60,8 @@
 			<MudStack Row="true" Spacing="4" Wrap="Wrap.Wrap">
 				<MudNumericField T="Int32" @bind-Value="_bitCountOfTimestamp" Label="Timestamp 비트"
 								  Disabled="@(!_editAllowed)" Immediate="true"
-								  Min="@SnowflakeLayout.MinTimestampBitCount" Max="61" Style="max-width:160px;" />
+								  Min="@SnowflakeLayout.MinTimestampBitCount" Max="61"
+								  Style="max-width:160px;" />
 				<MudNumericField T="Int32" @bind-Value="_bitCountOfNodeId" Label="NodeId 비트"
 								  Disabled="@(!_editAllowed)" Immediate="true"
 								  Min="1" Max="61" Style="max-width:160px;" />
@@ -209,7 +210,8 @@
 			await AuditLogRepository.AppendAsync(
 				AuditLogAction.SnowflakeLayoutChanged, _actor,
 				detail: $"Timestamp={next.BitCountOfTimestamp}, NodeId={next.BitCountOfNodeId}, " +
-					$"Sequence={next.BitCountOfSequenceId}, BaseDateTimeStartYear={next.BaseDateTimeStartYear}");
+					$"Sequence={next.BitCountOfSequenceId}, " +
+					$"BaseDateTimeStartYear={next.BaseDateTimeStartYear}");
 
 			await SendDiscordNotificationAsync(current, next);
 

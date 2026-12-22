@@ -56,7 +56,8 @@
 						{
 							<MudText Typo="Typo.body2"
 									 Color="@(context.IsLockedOut ? Color.Error : Color.Default)">
-								@DateTimeConstant.ToKst(context.LockoutEnd.Value).ToString("yyyy-MM-dd HH:mm:ss") (KST)
+								@(DateTimeConstant.ToKst(context.LockoutEnd.Value)
+									.ToString("yyyy-MM-dd HH:mm:ss")) (KST)
 							</MudText>
 						}
 						else
@@ -179,7 +180,8 @@
 				return;
 			}
 
-			await AuditLogRepository.AppendAsync(AuditLogAction.UserLockoutCleared, _actor, requester: userName);
+			await AuditLogRepository.AppendAsync(
+				AuditLogAction.UserLockoutCleared, _actor, requester: userName);
 			await LoadUsersAsync();
 			Snackbar.Add($"Lockout 해제 완료: {userName}", Severity.Success);
 		}

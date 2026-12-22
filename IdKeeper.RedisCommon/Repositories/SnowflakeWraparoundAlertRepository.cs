@@ -12,13 +12,15 @@ public sealed class SnowflakeWraparoundAlertRepository(IConnectionMultiplexer mu
 		return await Db.KeyExistsAsync(
 				RedisKeyNames.SnowflakeWraparoundAlert.SentToAll(wraparoundDateUtc.Ticks, milestone))
 			|| await Db.KeyExistsAsync(
-				RedisKeyNames.SnowflakeWraparoundAlert.SentToUser(wraparoundDateUtc.Ticks, milestone, userId));
+				RedisKeyNames.SnowflakeWraparoundAlert.SentToUser(
+					wraparoundDateUtc.Ticks, milestone, userId));
 	}
 
 	/// <summary>전송에 성공한 뒤에만 호출한다. 먼저 기록하면 전송에 실패한 알림이 영영 누락된다.</summary>
 	public async Task MarkSentAsync(DateTime wraparoundDateUtc, string milestone, string userId)
 	{
 		await Db.StringSetAsync(
-			RedisKeyNames.SnowflakeWraparoundAlert.SentToUser(wraparoundDateUtc.Ticks, milestone, userId), "1");
+			RedisKeyNames.SnowflakeWraparoundAlert.SentToUser(wraparoundDateUtc.Ticks, milestone, userId),
+			"1");
 	}
 }

@@ -78,7 +78,8 @@ public static class RedisKeyNames
 		public static string Role(string roleId) => $"IdKeeper/Identity/Role/{RoleTag}/{roleId}";
 		public static string RoleByNormalizedName(string normalizedName) =>
 			$"IdKeeper/Identity/Role/{RoleTag}/ByNormalizedName/{normalizedName}";
-		public static string RoleUsers(string roleName) => $"IdKeeper/Identity/Role/{RoleTag}/Users/{roleName}";
+		public static string RoleUsers(string roleName) =>
+			$"IdKeeper/Identity/Role/{RoleTag}/Users/{roleName}";
 	}
 
 	public static class DataProtection
@@ -151,7 +152,8 @@ public static class RedisKeyNames
 		private const string Tag = "{CredentialSettings}";
 
 		public static string Entry(string userId) => $"IdKeeper/CredentialSettings/{Tag}/{userId}";
-		public static string DiscordConfiguredUserIds => $"IdKeeper/CredentialSettings/{Tag}/DiscordConfiguredUserIds";
+		public static string DiscordConfiguredUserIds =>
+			$"IdKeeper/CredentialSettings/{Tag}/DiscordConfiguredUserIds";
 	}
 
 	/// <summary>이 리포지토리의 모든 키가 갖는 프리픽스.</summary>

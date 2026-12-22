@@ -9,7 +9,8 @@ public sealed class XApiAllowedCidrRepository(IConnectionMultiplexer multiplexer
 {
 	private IDatabase Db => multiplexer.GetDatabase();
 
-	public async Task<bool> CreateAsync(string cidr, string? description, CancellationToken cancellationToken = default)
+	public async Task<bool> CreateAsync(
+		string cidr, string? description, CancellationToken cancellationToken = default)
 	{
 		RedisKey[] keys = [RedisKeyNames.XApiAllowedCidr.Entry(cidr), RedisKeyNames.XApiAllowedCidr.All];
 		RedisValue[] values = [cidr, "Description", description ?? string.Empty];
@@ -47,7 +48,8 @@ public sealed class XApiAllowedCidrRepository(IConnectionMultiplexer multiplexer
 		List<XApiAllowedCidr> result = [];
 		foreach (RedisValue cidr in cidrs)
 		{
-			RedisValue description = await Db.HashGetAsync(RedisKeyNames.XApiAllowedCidr.Entry(cidr!), "Description");
+			RedisValue description = await Db.HashGetAsync(
+				RedisKeyNames.XApiAllowedCidr.Entry(cidr!), "Description");
 			result.Add(new XApiAllowedCidr
 			{
 				Cidr = cidr!,

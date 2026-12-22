@@ -33,7 +33,8 @@ public sealed class IdentityUserStore(IConnectionMultiplexer multiplexer, LuaScr
 		return Task.CompletedTask;
 	}
 
-	public Task<string?> GetNormalizedUserNameAsync(IdentityUser user, CancellationToken cancellationToken) =>
+	public Task<string?> GetNormalizedUserNameAsync(
+		IdentityUser user, CancellationToken cancellationToken) =>
 		Task.FromResult(user.NormalizedUserName);
 
 	public Task SetNormalizedUserNameAsync(
@@ -179,7 +180,8 @@ public sealed class IdentityUserStore(IConnectionMultiplexer multiplexer, LuaScr
 		await Db.KeyDeleteAsync(RedisKeyNames.Identity.UserRoles(user.Id));
 		if (!string.IsNullOrEmpty(user.NormalizedUserName))
 		{
-			await Db.KeyDeleteAsync(RedisKeyNames.Identity.UserByNormalizedUserName(user.NormalizedUserName));
+			await Db.KeyDeleteAsync(
+				RedisKeyNames.Identity.UserByNormalizedUserName(user.NormalizedUserName));
 		}
 		if (!string.IsNullOrEmpty(user.NormalizedEmail))
 		{
@@ -194,9 +196,11 @@ public sealed class IdentityUserStore(IConnectionMultiplexer multiplexer, LuaScr
 	public async Task<IdentityUser?> FindByIdAsync(string userId, CancellationToken cancellationToken) =>
 		await LoadAsync(userId);
 
-	public async Task<IdentityUser?> FindByNameAsync(string normalizedUserName, CancellationToken cancellationToken)
+	public async Task<IdentityUser?> FindByNameAsync(
+		string normalizedUserName, CancellationToken cancellationToken)
 	{
-		RedisValue userId = await Db.StringGetAsync(RedisKeyNames.Identity.UserByNormalizedUserName(normalizedUserName));
+		RedisValue userId = await Db.StringGetAsync(
+			RedisKeyNames.Identity.UserByNormalizedUserName(normalizedUserName));
 		return userId.IsNullOrEmpty ? null : await LoadAsync(userId!);
 	}
 
@@ -216,22 +220,26 @@ public sealed class IdentityUserStore(IConnectionMultiplexer multiplexer, LuaScr
 	public Task<bool> GetEmailConfirmedAsync(IdentityUser user, CancellationToken cancellationToken) =>
 		Task.FromResult(user.EmailConfirmed);
 
-	public Task SetEmailConfirmedAsync(IdentityUser user, bool confirmed, CancellationToken cancellationToken)
+	public Task SetEmailConfirmedAsync(
+		IdentityUser user, bool confirmed, CancellationToken cancellationToken)
 	{
 		user.EmailConfirmed = confirmed;
 		return Task.CompletedTask;
 	}
 
-	public async Task<IdentityUser?> FindByEmailAsync(string normalizedEmail, CancellationToken cancellationToken)
+	public async Task<IdentityUser?> FindByEmailAsync(
+		string normalizedEmail, CancellationToken cancellationToken)
 	{
-		RedisValue userId = await Db.StringGetAsync(RedisKeyNames.Identity.UserByNormalizedEmail(normalizedEmail));
+		RedisValue userId = await Db.StringGetAsync(
+			RedisKeyNames.Identity.UserByNormalizedEmail(normalizedEmail));
 		return userId.IsNullOrEmpty ? null : await LoadAsync(userId!);
 	}
 
 	public Task<string?> GetNormalizedEmailAsync(IdentityUser user, CancellationToken cancellationToken) =>
 		Task.FromResult(user.NormalizedEmail);
 
-	public Task SetNormalizedEmailAsync(IdentityUser user, string? normalizedEmail, CancellationToken cancellationToken)
+	public Task SetNormalizedEmailAsync(
+		IdentityUser user, string? normalizedEmail, CancellationToken cancellationToken)
 	{
 		user.NormalizedEmail = normalizedEmail;
 		return Task.CompletedTask;
@@ -241,7 +249,8 @@ public sealed class IdentityUserStore(IConnectionMultiplexer multiplexer, LuaScr
 
 	#region IUserPasswordStore
 
-	public Task SetPasswordHashAsync(IdentityUser user, string? passwordHash, CancellationToken cancellationToken)
+	public Task SetPasswordHashAsync(
+		IdentityUser user, string? passwordHash, CancellationToken cancellationToken)
 	{
 		user.PasswordHash = passwordHash;
 		return Task.CompletedTask;
@@ -257,7 +266,8 @@ public sealed class IdentityUserStore(IConnectionMultiplexer multiplexer, LuaScr
 
 	#region IUserLockoutStore
 
-	public Task<DateTimeOffset?> GetLockoutEndDateAsync(IdentityUser user, CancellationToken cancellationToken) =>
+	public Task<DateTimeOffset?> GetLockoutEndDateAsync(
+		IdentityUser user, CancellationToken cancellationToken) =>
 		Task.FromResult(user.LockoutEnd);
 
 	public Task SetLockoutEndDateAsync(
@@ -267,7 +277,8 @@ public sealed class IdentityUserStore(IConnectionMultiplexer multiplexer, LuaScr
 		return Task.CompletedTask;
 	}
 
-	public Task<Int32> IncrementAccessFailedCountAsync(IdentityUser user, CancellationToken cancellationToken)
+	public Task<Int32> IncrementAccessFailedCountAsync(
+		IdentityUser user, CancellationToken cancellationToken)
 	{
 		user.AccessFailedCount++;
 		return Task.FromResult(user.AccessFailedCount);
@@ -300,7 +311,8 @@ public sealed class IdentityUserStore(IConnectionMultiplexer multiplexer, LuaScr
 	/// UserRoles Set에는 화면(GetRolesAsync)에 그대로 노출되는 표시명(Role.Name)을 저장하고,
 	/// RoleUsers Set은 GetUsersInRoleAsync가 정규화된 이름으로 조회하므로 정규화된 이름으로 키를 둔다.
 	/// </summary>
-	public async Task AddToRoleAsync(IdentityUser user, string normalizedRoleName, CancellationToken cancellationToken)
+	public async Task AddToRoleAsync(
+		IdentityUser user, string normalizedRoleName, CancellationToken cancellationToken)
 	{
 		string displayName = await ResolveRoleDisplayNameAsync(normalizedRoleName) ?? normalizedRoleName;
 		await Db.SetAddAsync(RedisKeyNames.Identity.UserRoles(user.Id), displayName);
@@ -331,14 +343,16 @@ public sealed class IdentityUserStore(IConnectionMultiplexer multiplexer, LuaScr
 	public async Task<IList<IdentityUser>> GetUsersInRoleAsync(
 		string normalizedRoleName, CancellationToken cancellationToken)
 	{
-		RedisValue[] userIds = await Db.SetMembersAsync(RedisKeyNames.Identity.RoleUsers(normalizedRoleName));
+		RedisValue[] userIds = await Db.SetMembersAsync(
+			RedisKeyNames.Identity.RoleUsers(normalizedRoleName));
 		IdentityUser?[] users = await Task.WhenAll(userIds.Select(id => LoadAsync(id!)));
 		return [.. users.Where(u => u is not null).Select(u => u!)];
 	}
 
 	private async Task<string?> ResolveRoleDisplayNameAsync(string normalizedRoleName)
 	{
-		RedisValue roleId = await Db.StringGetAsync(RedisKeyNames.Identity.RoleByNormalizedName(normalizedRoleName));
+		RedisValue roleId = await Db.StringGetAsync(
+			RedisKeyNames.Identity.RoleByNormalizedName(normalizedRoleName));
 		if (roleId.IsNullOrEmpty)
 		{
 			return null;
@@ -371,7 +385,10 @@ public sealed class IdentityUserStore(IConnectionMultiplexer multiplexer, LuaScr
 	{
 		RedisValue[] ids = await Db.SetMembersAsync(RedisKeyNames.Identity.UserAll);
 		IdentityUser?[] users = await Task.WhenAll(ids.Select(id => LoadAsync(id!)));
-		return [.. users.Where(u => u is not null).Select(u => u!).OrderBy(u => u.Id, StringComparer.Ordinal)];
+		return [.. users
+			.Where(u => u is not null)
+			.Select(u => u!)
+			.OrderBy(u => u.Id, StringComparer.Ordinal)];
 	}
 
 	private async Task<IdentityUser?> LoadAsync(string userId)
@@ -382,7 +399,8 @@ public sealed class IdentityUserStore(IConnectionMultiplexer multiplexer, LuaScr
 			return null;
 		}
 
-		Dictionary<string, string> fields = entries.ToDictionary(e => (string)e.Name!, e => (string)e.Value!);
+		Dictionary<string, string> fields = entries.ToDictionary(
+			e => (string)e.Name!, e => (string)e.Value!);
 		return new IdentityUser
 		{
 			Id = userId,

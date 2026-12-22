@@ -15,7 +15,8 @@ public sealed class SnowflakeLayoutRepository(IConnectionMultiplexer multiplexer
 			return SnowflakeConstant.Default;
 		}
 
-		Dictionary<string, string> fields = entries.ToDictionary(e => (string)e.Name!, e => (string)e.Value!);
+		Dictionary<string, string> fields = entries.ToDictionary(
+			e => (string)e.Name!, e => (string)e.Value!);
 		SnowflakeLayout layout = SnowflakeConstant.Default;
 		if (fields.TryGetValue("BitCountOfTimestamp", out string? timestamp)
 			&& Int32.TryParse(timestamp, out Int32 parsedTimestamp))

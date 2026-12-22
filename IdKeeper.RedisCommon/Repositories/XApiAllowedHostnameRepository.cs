@@ -5,13 +5,16 @@ using StackExchange.Redis;
 
 namespace IdKeeper.Database.Redis.Repositories;
 
-public sealed class XApiAllowedHostnameRepository(IConnectionMultiplexer multiplexer, LuaScriptLoader scripts)
+public sealed class XApiAllowedHostnameRepository(
+	IConnectionMultiplexer multiplexer, LuaScriptLoader scripts)
 {
 	private IDatabase Db => multiplexer.GetDatabase();
 
-	public async Task<bool> CreateAsync(string hostname, string? description, CancellationToken cancellationToken = default)
+	public async Task<bool> CreateAsync(
+		string hostname, string? description, CancellationToken cancellationToken = default)
 	{
-		RedisKey[] keys = [RedisKeyNames.XApiAllowedHostname.Entry(hostname), RedisKeyNames.XApiAllowedHostname.All];
+		RedisKey[] keys =
+			[RedisKeyNames.XApiAllowedHostname.Entry(hostname), RedisKeyNames.XApiAllowedHostname.All];
 		RedisValue[] values = [hostname, "Description", description ?? string.Empty];
 
 		try
@@ -28,7 +31,8 @@ public sealed class XApiAllowedHostnameRepository(IConnectionMultiplexer multipl
 
 	public async Task DeleteAsync(string hostname, CancellationToken cancellationToken = default)
 	{
-		RedisKey[] keys = [RedisKeyNames.XApiAllowedHostname.Entry(hostname), RedisKeyNames.XApiAllowedHostname.All];
+		RedisKey[] keys =
+			[RedisKeyNames.XApiAllowedHostname.Entry(hostname), RedisKeyNames.XApiAllowedHostname.All];
 		await Db.ScriptEvaluateAsync(
 			scripts.Load("DeleteNaturalKeyEntityAtomic"), keys, [hostname]).WaitAsync(cancellationToken);
 	}

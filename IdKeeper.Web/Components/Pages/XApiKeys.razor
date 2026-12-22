@@ -78,12 +78,15 @@
 						{
 							<MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
 								<MudText Typo="Typo.body2">
-									@((string.IsNullOrWhiteSpace(context.Description) ? "-" : context.Description))
+									@(string.IsNullOrWhiteSpace(context.Description)
+										? "-"
+										: context.Description)
 								</MudText>
 								<MudIconButton Icon="@Icons.Material.Filled.Edit"
 											   Color="Color.Primary"
 											   Size="Size.Small"
-											   Disabled="@(_editingDescriptionId.HasValue || _editingExpiredId.HasValue)"
+											   Disabled="@(_editingDescriptionId.HasValue
+												   || _editingExpiredId.HasValue)"
 											   OnClick="@(() => BeginEditDescription(context))" />
 							</MudStack>
 						}
@@ -129,14 +132,18 @@
 								<MudIconButton Icon="@Icons.Material.Filled.Edit"
 											   Color="Color.Primary"
 											   Size="Size.Small"
-											   Disabled="@(_editingDescriptionId.HasValue || _editingExpiredId.HasValue)"
+											   Disabled="@(_editingDescriptionId.HasValue
+												   || _editingExpiredId.HasValue)"
 											   OnClick="@(() => BeginEditExpired(context))" />
 							</MudStack>
 						}
 					</MudTd>
 					<MudTd DataLabel="Actions">
-						<MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
-									   Disabled="@(_editingDescriptionId == context.Id || _editingExpiredId == context.Id)"
+						<MudIconButton Icon="@Icons.Material.Filled.Delete"
+									   Size="Size.Small"
+									   Color="Color.Error"
+									   Disabled="@(_editingDescriptionId == context.Id
+										   || _editingExpiredId == context.Id)"
 									   OnClick="@(() => DeleteApiKeyAsync(context.Id))" />
 					</MudTd>
 				</RowTemplate>
@@ -312,7 +319,8 @@
 			var local = _items.FirstOrDefault(x => x.Id == id);
 			await AuditLogRepository.AppendAsync(
 				AuditLogAction.XApiKeyDescriptionUpdated, _currentUserName,
-				detail: $"{DescribeKey(id, local?.ApiKey, local?.Owner)}, Description={description ?? "null"}");
+				detail: $"{DescribeKey(id, local?.ApiKey, local?.Owner)}, " +
+					$"Description={description ?? "null"}");
 
 			if (local != null)
 				local.Description = description;

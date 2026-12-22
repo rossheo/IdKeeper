@@ -30,7 +30,7 @@ public static class RedisStartupRetry
 		string operationName,
 		CancellationToken cancellationToken = default)
 	{
-		long startTimestamp = Stopwatch.GetTimestamp();
+		Int64 startTimestamp = Stopwatch.GetTimestamp();
 
 		for (Int32 attempt = 1; ; attempt++)
 		{

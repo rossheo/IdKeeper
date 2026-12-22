@@ -62,12 +62,15 @@ public sealed class FeatureSwitchRepository(IConnectionMultiplexer multiplexer, 
 		foreach (RedisValue key in keys)
 		{
 			HashEntry[] entries = await Db.HashGetAllAsync(RedisKeyNames.FeatureSwitch.Entry(key!));
-			Dictionary<string, string> fields = entries.ToDictionary(e => (string)e.Name!, e => (string)e.Value!);
+			Dictionary<string, string> fields = entries.ToDictionary(
+				e => (string)e.Name!, e => (string)e.Value!);
 			result.Add(new FeatureSwitch
 			{
 				Key = key!,
 				IsEnabled = fields.GetValueOrDefault("IsEnabled") == "1",
-				Description = string.IsNullOrEmpty(fields.GetValueOrDefault("Description")) ? null : fields["Description"],
+				Description = string.IsNullOrEmpty(fields.GetValueOrDefault("Description"))
+					? null
+					: fields["Description"],
 			});
 		}
 		return result;

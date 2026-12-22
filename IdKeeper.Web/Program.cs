@@ -125,7 +125,8 @@ await using (AsyncServiceScope snowflakeLayoutScope = app.Services.CreateAsyncSc
 	SnowflakeLayout snowflakeLayout = await RedisStartupRetry.ExecuteAsync(
 		() => snowflakeLayoutRepository.GetAsync(), app.Logger, "Load snowflake layout");
 	snowflakeLayout.EnsureValid();
-	snowflakeLayoutScope.ServiceProvider.GetRequiredService<SnowflakeLayoutHolder>().Initialize(snowflakeLayout);
+	snowflakeLayoutScope.ServiceProvider.GetRequiredService<SnowflakeLayoutHolder>()
+		.Initialize(snowflakeLayout);
 }
 
 if (!app.Environment.IsDevelopment())

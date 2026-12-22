@@ -52,7 +52,8 @@
 							<MudSwitch @bind-Value="_editIsEnabled" Color="Color.Success" />
 						</MudTd>
 						<MudTd DataLabel="Description">
-							<MudTextField @bind-Value="_editDescription" Variant="Variant.Outlined" Margin="Margin.Dense" />
+							<MudTextField @bind-Value="_editDescription"
+									  Variant="Variant.Outlined" Margin="Margin.Dense" />
 						</MudTd>
 						<MudTd>
 							<MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
@@ -114,7 +115,8 @@
 				<MudStack Spacing="2">
 					<MudText Typo="Typo.h6">신규 FeatureSwitch 추가</MudText>
 					<MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center">
-						<MudTextField @bind-Value="_editKey" Variant="Variant.Outlined" Label="Key" Immediate="true" />
+						<MudTextField @bind-Value="_editKey"
+								  Variant="Variant.Outlined" Label="Key" Immediate="true" />
 						<MudSwitch @bind-Value="_editIsEnabled" Color="Color.Success" Label="활성화" />
 						<MudTextField @bind-Value="_editDescription" Variant="Variant.Outlined"
 									  Label="Description (선택)" Immediate="true" />
@@ -233,26 +235,30 @@
 
 			if (_isAddingNew)
 			{
-				bool created = await FeatureSwitchRepository.CreateAsync(_editKey, _editIsEnabled, _editDescription);
+				bool created = await FeatureSwitchRepository.CreateAsync(
+					_editKey, _editIsEnabled, _editDescription);
 				if (!created)
 				{
 					Snackbar.Add($"이미 존재하는 Key 입니다: {_editKey}", Severity.Error);
 					return;
 				}
 
-				await AuditLogRepository.AppendAsync(AuditLogAction.FeatureSwitchCreated, _actor, detail: _editKey);
+				await AuditLogRepository.AppendAsync(
+					AuditLogAction.FeatureSwitchCreated, _actor, detail: _editKey);
 				Snackbar.Add($"추가 완료: {_editKey}", Severity.Success);
 			}
 			else
 			{
-				bool found = await FeatureSwitchRepository.UpdateAsync(_editKey, _editIsEnabled, _editDescription);
+				bool found = await FeatureSwitchRepository.UpdateAsync(
+					_editKey, _editIsEnabled, _editDescription);
 				if (!found)
 				{
 					Snackbar.Add("대상을 찾을 수 없습니다.", Severity.Error);
 					return;
 				}
 
-				await AuditLogRepository.AppendAsync(AuditLogAction.FeatureSwitchUpdated, _actor, detail: _editKey);
+				await AuditLogRepository.AppendAsync(
+					AuditLogAction.FeatureSwitchUpdated, _actor, detail: _editKey);
 				Snackbar.Add($"저장 완료: {_editKey}", Severity.Success);
 			}
 
@@ -283,7 +289,8 @@
 			}
 
 			await FeatureSwitchRepository.DeleteAsync(item.Key);
-			await AuditLogRepository.AppendAsync(AuditLogAction.FeatureSwitchDeleted, _actor, detail: item.Key);
+			await AuditLogRepository.AppendAsync(
+				AuditLogAction.FeatureSwitchDeleted, _actor, detail: item.Key);
 			_items.Remove(item);
 			Snackbar.Add($"삭제 완료: {item.Key}", Severity.Success);
 		}

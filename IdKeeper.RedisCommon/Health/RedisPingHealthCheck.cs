@@ -29,9 +29,13 @@ public sealed class RedisPingHealthCheck(IConnectionMultiplexer multiplexer) : I
 				return HealthCheckResult.Healthy();
 			}
 
-			bool[] pinged = await Task.WhenAll(masters.Select(server => PingAsync(server, cancellationToken)))
+			bool[] pinged = await Task.WhenAll(
+					masters.Select(server => PingAsync(server, cancellationToken)))
 				.ConfigureAwait(false);
-			EndPoint[] failed = masters.Where((_, i) => !pinged[i]).Select(static server => server.EndPoint).ToArray();
+			EndPoint[] failed = masters
+				.Where((_, i) => !pinged[i])
+				.Select(static server => server.EndPoint)
+				.ToArray();
 			if (failed.Length == 0)
 			{
 				return HealthCheckResult.Healthy();
@@ -44,15 +48,20 @@ public sealed class RedisPingHealthCheck(IConnectionMultiplexer multiplexer) : I
 			}
 
 			// 응답한 마스터에게 현재 토폴로지를 물어 실패한 IP 엔드포인트가 아직 클러스터에 있는지 확인한다.
-			ClusterConfiguration? topology = await healthy.ClusterNodesAsync().WaitAsync(PingTimeout, cancellationToken)
+			ClusterConfiguration? topology = await healthy.ClusterNodesAsync()
+				.WaitAsync(PingTimeout, cancellationToken)
 				.ConfigureAwait(false);
-			HashSet<EndPoint> current = topology?.Nodes.Where(static node => !node.IsFail).Select(static node => node.EndPoint).OfType<EndPoint>()
+			HashSet<EndPoint> current = topology?.Nodes
+				.Where(static node => !node.IsFail)
+				.Select(static node => node.EndPoint)
+				.OfType<EndPoint>()
 				.ToHashSet() ?? [];
 			string[] stale = failed.OfType<IPEndPoint>().Where(endpoint => !current.Contains(endpoint))
 				.Select(static endpoint => endpoint.ToString()).ToArray();
 			return stale.Length == 0
 				? HealthCheckResult.Healthy("Some Redis masters are temporarily unreachable.")
-				: HealthCheckResult.Unhealthy($"Redis connection is stuck on stale endpoints: {string.Join(", ", stale)}");
+				: HealthCheckResult.Unhealthy(
+					$"Redis connection is stuck on stale endpoints: {string.Join(", ", stale)}");
 		}
 		catch (Exception ex)
 		{
@@ -67,7 +76,8 @@ public sealed class RedisPingHealthCheck(IConnectionMultiplexer multiplexer) : I
 			await server.PingAsync().WaitAsync(PingTimeout, cancellationToken).ConfigureAwait(false);
 			return true;
 		}
-		catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+		catch (Exception ex) when (
+			ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
 		{
 			return false;
 		}

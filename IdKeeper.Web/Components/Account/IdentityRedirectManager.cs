@@ -41,7 +41,8 @@ namespace IdKeeper.Web.Components.Account
 			RedirectTo(uri);
 		}
 
-		private string CurrentPath => navigationManager.ToAbsoluteUri(navigationManager.Uri).GetLeftPart(UriPartial.Path);
+		private string CurrentPath =>
+			navigationManager.ToAbsoluteUri(navigationManager.Uri).GetLeftPart(UriPartial.Path);
 
 		public void RedirectToCurrentPage() => RedirectTo(CurrentPath);
 
@@ -49,6 +50,9 @@ namespace IdKeeper.Web.Components.Account
 			=> RedirectToWithStatus(CurrentPath, message, context);
 
 		public void RedirectToInvalidUser(UserManager<IdentityUser> userManager, HttpContext context)
-			=> RedirectToWithStatus("Account/InvalidUser", $"Error: Unable to load user with ID '{userManager.GetUserId(context.User)}'.", context);
+			=> RedirectToWithStatus(
+				"Account/InvalidUser",
+				$"Error: Unable to load user with ID '{userManager.GetUserId(context.User)}'.",
+				context);
 	}
 }

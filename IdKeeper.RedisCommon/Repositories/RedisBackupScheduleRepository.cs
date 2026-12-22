@@ -17,7 +17,8 @@ public sealed class RedisBackupScheduleRepository(IConnectionMultiplexer multipl
 			return new RedisBackupSchedule();
 		}
 
-		Dictionary<string, string> fields = entries.ToDictionary(e => (string)e.Name!, e => (string)e.Value!);
+		Dictionary<string, string> fields = entries.ToDictionary(
+			e => (string)e.Name!, e => (string)e.Value!);
 		RedisBackupSchedule schedule = new();
 		if (fields.TryGetValue("IntervalMinutes", out string? intervalMinutes)
 			&& Int32.TryParse(intervalMinutes, out Int32 parsedIntervalMinutes))
@@ -37,8 +38,8 @@ public sealed class RedisBackupScheduleRepository(IConnectionMultiplexer multipl
 	{
 		if (!AllowedIntervalMinutes.Contains(intervalMinutes))
 		{
-			throw new ArgumentOutOfRangeException(nameof(intervalMinutes),
-				intervalMinutes, $"IntervalMinutes must be one of: {string.Join(", ", AllowedIntervalMinutes)}.");
+			throw new ArgumentOutOfRangeException(nameof(intervalMinutes), intervalMinutes,
+				$"IntervalMinutes must be one of: {string.Join(", ", AllowedIntervalMinutes)}.");
 		}
 		if (retentionCount is < 1 or > 365)
 		{

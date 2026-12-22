@@ -7,8 +7,8 @@ using System.Security.Claims;
 
 namespace IdKeeper.Web.Components.Account
 {
-	// This is a server-side AuthenticationStateProvider that revalidates the security stamp for the connected user
-	// at every SessionValidationInterval while an interactive circuit is connected.
+	// This is a server-side AuthenticationStateProvider that revalidates the security stamp for the
+	// connected user at every SessionValidationInterval while an interactive circuit is connected.
 	internal sealed class IdentityRevalidatingAuthenticationStateProvider(
 			ILoggerFactory loggerFactory,
 			IServiceScopeFactory scopeFactory,
@@ -46,7 +46,8 @@ namespace IdKeeper.Web.Components.Account
 			}
 		}
 
-		private async Task<bool> ValidateSecurityStampAsync(UserManager<IdentityUser> userManager, ClaimsPrincipal principal)
+		private async Task<bool> ValidateSecurityStampAsync(
+			UserManager<IdentityUser> userManager, ClaimsPrincipal principal)
 		{
 			var user = await userManager.GetUserAsync(principal);
 			if (user is null)
@@ -59,7 +60,8 @@ namespace IdKeeper.Web.Components.Account
 			}
 			else
 			{
-				var principalStamp = principal.FindFirstValue(options.Value.ClaimsIdentity.SecurityStampClaimType);
+				var principalStamp = principal.FindFirstValue(
+					options.Value.ClaimsIdentity.SecurityStampClaimType);
 				var userStamp = await userManager.GetSecurityStampAsync(user);
 				return principalStamp == userStamp;
 			}

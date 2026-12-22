@@ -14,7 +14,9 @@ internal sealed class LastAdministratorGuard
 	private readonly SemaphoreSlim _gate = new(1, 1);
 
 	public async Task<IdentityResult> ExecuteAsync(
-		UserManager<IdentityUser> userManager, IdentityUser target, Func<Task<IdentityResult>> removeAdministrator)
+		UserManager<IdentityUser> userManager,
+		IdentityUser target,
+		Func<Task<IdentityResult>> removeAdministrator)
 	{
 		await _gate.WaitAsync();
 		try

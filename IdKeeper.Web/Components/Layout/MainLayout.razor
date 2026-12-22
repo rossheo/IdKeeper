@@ -33,7 +33,8 @@
 
 	private static readonly Assembly s_asm = typeof(Program).Assembly;
 	private static readonly Lazy<string> s_informationalVersion = new(
-		() => s_asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown");
+		() => s_asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+			?? "unknown");
 
 	protected override async Task OnAfterRenderAsync(bool firstRender)
 	{

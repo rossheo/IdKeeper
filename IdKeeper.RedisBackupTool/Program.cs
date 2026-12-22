@@ -99,7 +99,8 @@ static async Task<Int32> RunImportAsync(RedisBackupService service, Dictionary<s
 	if (result.SkippedAllocationCount > 0)
 	{
 		Console.WriteLine(
-			$"Skipped {result.SkippedAllocationCount} node id allocation keys: the target already has allocations");
+			$"Skipped {result.SkippedAllocationCount} node id allocation keys: " +
+			"the target already has allocations");
 	}
 	if (result.SkippedForeignCount > 0)
 	{
@@ -107,7 +108,8 @@ static async Task<Int32> RunImportAsync(RedisBackupService service, Dictionary<s
 	}
 	if (result.RestoredAllocationCount > 0)
 	{
-		Console.WriteLine("Restored node id allocations: restart all running clients to avoid duplicate ids");
+		Console.WriteLine(
+			"Restored node id allocations: restart all running clients to avoid duplicate ids");
 	}
 	return 0;
 }

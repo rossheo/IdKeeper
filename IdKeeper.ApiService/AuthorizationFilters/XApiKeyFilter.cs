@@ -85,7 +85,10 @@ public class XApiKeyFilter : IAsyncAuthorizationFilter
 		if (!TryGetClientIp(context, out IPAddress? clientIp))
 		{
 			_logger.LogWarning("Client IP not found.");
-			context.Result = new ObjectResult("Client IP not found.") { StatusCode = StatusCodes.Status403Forbidden };
+			context.Result = new ObjectResult("Client IP not found.")
+			{
+				StatusCode = StatusCodes.Status403Forbidden
+			};
 			return false;
 		}
 
@@ -128,7 +131,10 @@ public class XApiKeyFilter : IAsyncAuthorizationFilter
 		}
 
 		_logger.LogWarning("Forbidden IP address. {ClientIp}", clientIp);
-		context.Result = new ObjectResult("Forbidden IP address.") { StatusCode = StatusCodes.Status403Forbidden };
+		context.Result = new ObjectResult("Forbidden IP address.")
+		{
+			StatusCode = StatusCodes.Status403Forbidden
+		};
 		return false;
 	}
 

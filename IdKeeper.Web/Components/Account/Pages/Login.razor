@@ -17,142 +17,159 @@
 <MudText Typo="Typo.h3" GutterBottom="true">Log in</MudText>
 
 <MudGrid>
-    <MudItem md="6">
-        <StatusMessage Message="@errorMessage" />
-        <EditForm EditContext="editContext" method="post" OnSubmit="LoginUser" FormName="login">
-            <DataAnnotationsValidator />
+	<MudItem md="6">
+		<StatusMessage Message="@errorMessage" />
+		<EditForm EditContext="editContext" method="post" OnSubmit="LoginUser" FormName="login">
+			<DataAnnotationsValidator />
 
-            <MudText GutterBottom="true" Typo="Typo.body1">Use a local account to log in.</MudText>
+			<MudText GutterBottom="true" Typo="Typo.body1">Use a local account to log in.</MudText>
 
-            <MudGrid>
-                <MudItem md="12">
-                    <MudStaticTextField For="@(() => Input.Email)" @bind-Value="Input.Email"
-                        Label="Email" Placeholder="name@example.com"
-                        UserAttributes="@(new() { { "autocomplete", "username webauthn" }, { "aria-required", "true" } } )" />
-                </MudItem>
-                <MudItem md="12">
-                    <MudStaticTextField For="@(() => Input.Password)" @bind-Value="Input.Password"
-                        Label="Password" InputType="InputType.Password" Placeholder="password"
-                        UserAttributes="@(new() { { "autocomplete", "current-password" }, { "aria-required", "true" } } )" />
-                </MudItem>
-                <MudItem md="12">
-                    <MudStaticCheckBox For="@(() => Input.RememberMe)" @bind-Value="Input.RememberMe">Remember me</MudStaticCheckBox>
-                </MudItem>
-                <MudItem md="12">
-                    <MudStaticButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" FormAction="FormAction.Submit">Log in</MudStaticButton>
-                </MudItem>
-            </MudGrid>
-        </EditForm>
+			<MudGrid>
+				<MudItem md="12">
+					<MudStaticTextField For="@(() => Input.Email)" @bind-Value="Input.Email"
+						Label="Email" Placeholder="name@example.com"
+						UserAttributes="@(new()
+						{
+							{ "autocomplete", "username webauthn" },
+							{ "aria-required", "true" }
+						})" />
+				</MudItem>
+				<MudItem md="12">
+					<MudStaticTextField For="@(() => Input.Password)" @bind-Value="Input.Password"
+						Label="Password" InputType="InputType.Password" Placeholder="password"
+						UserAttributes="@(new()
+						{
+							{ "autocomplete", "current-password" },
+							{ "aria-required", "true" }
+						})" />
+				</MudItem>
+				<MudItem md="12">
+					<MudStaticCheckBox For="@(() => Input.RememberMe)"
+						@bind-Value="Input.RememberMe">Remember me</MudStaticCheckBox>
+				</MudItem>
+				<MudItem md="12">
+					<MudStaticButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+							FormAction="FormAction.Submit">
+						Log in
+					</MudStaticButton>
+				</MudItem>
+			</MudGrid>
+		</EditForm>
 
-        <MudGrid Class="mt-4">
-            <MudItem md="12">
-                <MudLink Href="@(NavigationManager.GetUriWithQueryParameters("Account/Register", new Dictionary<string, object?> { ["ReturnUrl"] = ReturnUrl }))">Register as a new user</MudLink>
-            </MudItem>
-        </MudGrid>
-    </MudItem>
+		<MudGrid Class="mt-4">
+			<MudItem md="12">
+				<MudLink Href="@(NavigationManager.GetUriWithQueryParameters("Account/Register",
+					new Dictionary<string, object?> { ["ReturnUrl"] = ReturnUrl }))">
+					Register as a new user
+				</MudLink>
+			</MudItem>
+		</MudGrid>
+	</MudItem>
 </MudGrid>
 
 @code {
-    private string? errorMessage;
-    private EditContext editContext = default!;
+	private string? errorMessage;
+	private EditContext editContext = default!;
 
-    [CascadingParameter]
-    private HttpContext HttpContext { get; set; } = default!;
+	[CascadingParameter]
+	private HttpContext HttpContext { get; set; } = default!;
 
-    [SupplyParameterFromForm]
-    private InputModel Input { get; set; } = default!;
+	[SupplyParameterFromForm]
+	private InputModel Input { get; set; } = default!;
 
-    [SupplyParameterFromQuery]
-    private string? ReturnUrl { get; set; }
+	[SupplyParameterFromQuery]
+	private string? ReturnUrl { get; set; }
 
-    protected override async Task OnInitializedAsync()
-    {
-        Input ??= new();
-        editContext = new EditContext(Input);
+	protected override async Task OnInitializedAsync()
+	{
+		Input ??= new();
+		editContext = new EditContext(Input);
 
-        if (HttpMethods.IsGet(HttpContext.Request.Method))
-        {
-            // Clear the existing external cookie to ensure a clean login process
-            await HttpContext.SignOutAsync(IdentityConstants.ExternalScheme);
-        }
-    }
+		if (HttpMethods.IsGet(HttpContext.Request.Method))
+		{
+			// Clear the existing external cookie to ensure a clean login process
+			await HttpContext.SignOutAsync(IdentityConstants.ExternalScheme);
+		}
+	}
 
-    public async Task LoginUser()
-    {
-        if (!editContext.Validate())
-        {
-            return;
-        }
+	public async Task LoginUser()
+	{
+		if (!editContext.Validate())
+		{
+			return;
+		}
 
-        // 잠기는 순간에만 알리려면 시도 전 상태를 알아야 한다. 같은 user 객체로 로그인까지 처리하므로,
-        // 동시에 여러 번 시도해도 실제로 계정을 잠근 한 요청만 "이번에 잠김"으로 판정된다.
-        IdentityUser? user = await SignInManager.UserManager.FindByNameAsync(Input.Email);
-        bool wasLockedOut = user is not null && await SignInManager.UserManager.IsLockedOutAsync(user);
-        SignInResult result = user is null
-            ? SignInResult.Failed
-            : await SignInManager.PasswordSignInAsync(user, Input.Password, Input.RememberMe, lockoutOnFailure: true);
+		// 잠기는 순간에만 알리려면 시도 전 상태를 알아야 한다. 같은 user 객체로 로그인까지 처리하므로,
+		// 동시에 여러 번 시도해도 실제로 계정을 잠근 한 요청만 "이번에 잠김"으로 판정된다.
+		IdentityUser? user = await SignInManager.UserManager.FindByNameAsync(Input.Email);
+		bool wasLockedOut = user is not null && await SignInManager.UserManager.IsLockedOutAsync(user);
+		SignInResult result = user is null
+			? SignInResult.Failed
+			: await SignInManager.PasswordSignInAsync(
+				user, Input.Password, Input.RememberMe, lockoutOnFailure: true);
 
-        if (result.Succeeded)
-        {
-            Logger.LogInformation("User logged in.");
-            RedirectManager.RedirectTo(ReturnUrl);
-        }
-        else if (result.IsLockedOut)
-        {
-            Logger.LogWarning("User account locked out.");
-            if (!wasLockedOut)
-            {
-                await NotifyLockoutAsync(user!);
-            }
-            RedirectManager.RedirectTo("Account/Lockout");
-        }
-        else if (result.IsNotAllowed)
-        {
-            errorMessage = "Error: 이메일 인증이 완료되지 않았습니다. 이메일을 확인하여 인증을 완료해주세요.";
-        }
-        else
-        {
-            errorMessage = "Error: Invalid login attempt.";
-        }
-    }
+		if (result.Succeeded)
+		{
+			Logger.LogInformation("User logged in.");
+			RedirectManager.RedirectTo(ReturnUrl);
+		}
+		else if (result.IsLockedOut)
+		{
+			Logger.LogWarning("User account locked out.");
+			if (!wasLockedOut)
+			{
+				await NotifyLockoutAsync(user!);
+			}
+			RedirectManager.RedirectTo("Account/Lockout");
+		}
+		else if (result.IsNotAllowed)
+		{
+			errorMessage = "Error: 이메일 인증이 완료되지 않았습니다. 이메일을 확인하여 인증을 완료해주세요.";
+		}
+		else
+		{
+			errorMessage = "Error: Invalid login attempt.";
+		}
+	}
 
-    // 잠긴 당사자에게만 알린다(전체 브로드캐스트가 아님). 웹훅 전송 실패가 로그인
-    // 흐름(Lockout 페이지 리다이렉트)을 막지 않도록 예외를 삼킨다.
-    private async Task NotifyLockoutAsync(IdentityUser user)
-    {
-        try
-        {
-            string? webhookUrl = await CredentialSettingsRepository.GetDiscordWebhookUrlAsync(user.Id);
-            if (webhookUrl is null)
-            {
-                return;
-            }
+	// 잠긴 당사자에게만 알린다(전체 브로드캐스트가 아님). 웹훅 전송 실패가 로그인
+	// 흐름(Lockout 페이지 리다이렉트)을 막지 않도록 예외를 삼킨다.
+	private async Task NotifyLockoutAsync(IdentityUser user)
+	{
+		try
+		{
+			string? webhookUrl = await CredentialSettingsRepository.GetDiscordWebhookUrlAsync(user.Id);
+			if (webhookUrl is null)
+			{
+				return;
+			}
 
-            DateTimeOffset? lockoutEnd = await SignInManager.UserManager.GetLockoutEndDateAsync(user);
-            string lockoutEndText = lockoutEnd.HasValue
-                ? $"{lockoutEnd.Value.UtcDateTime:yyyy-MM-dd HH:mm} UTC"
-                : "알 수 없음";
-            string message = $"🔒 로그인 5회 실패로 계정이 잠겼습니다: {user.Email}\n해제 예정 시각: {lockoutEndText}";
+			DateTimeOffset? lockoutEnd = await SignInManager.UserManager.GetLockoutEndDateAsync(user);
+			string lockoutEndText = lockoutEnd.HasValue
+				? $"{lockoutEnd.Value.UtcDateTime:yyyy-MM-dd HH:mm} UTC"
+				: "알 수 없음";
+			string message = $"🔒 로그인 5회 실패로 계정이 잠겼습니다: {user.Email}\n해제 예정 시각: {lockoutEndText}";
 
-            await DiscordWebhookSender.SendAsync("Lockout", new DiscordWebhook(user.Id, webhookUrl), message);
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Failed to send a lockout Discord webhook.");
-        }
-    }
+			await DiscordWebhookSender.SendAsync(
+				"Lockout", new DiscordWebhook(user.Id, webhookUrl), message);
+		}
+		catch (Exception ex)
+		{
+			Logger.LogError(ex, "Failed to send a lockout Discord webhook.");
+		}
+	}
 
-    private sealed class InputModel
-    {
-        [Required]
-        [EmailAddress]
-        public string Email { get; set; } = "";
+	private sealed class InputModel
+	{
+		[Required]
+		[EmailAddress]
+		public string Email { get; set; } = "";
 
-        [Required]
-        [DataType(DataType.Password)]
-        public string Password { get; set; } = "";
+		[Required]
+		[DataType(DataType.Password)]
+		public string Password { get; set; } = "";
 
-        [Display(Name = "Remember me?")]
-        public bool RememberMe { get; set; }
-    }
+		[Display(Name = "Remember me?")]
+		public bool RememberMe { get; set; }
+	}
 }

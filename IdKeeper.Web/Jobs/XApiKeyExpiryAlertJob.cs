@@ -67,7 +67,8 @@ public class XApiKeyExpiryAlertJob(
 	{
 		IEnumerable<string> lines = expiringKeys.Take(MaxListedKeys).Select(k =>
 			$"- {MaskConstant.MaskApiKey(k.ApiKey)} (Owner: {k.Owner}) — " +
-			$"{DateTimeConstant.GetRemainTime(k.ExpiredAtUtc)} 후 만료 ({k.ExpiredAtUtc:yyyy-MM-dd HH:mm} UTC)");
+			$"{DateTimeConstant.GetRemainTime(k.ExpiredAtUtc)} 후 만료 " +
+			$"({k.ExpiredAtUtc:yyyy-MM-dd HH:mm} UTC)");
 
 		string header = $"⏰ X-API 키 {expiringKeys.Count}개가 7일 이내 만료됩니다.";
 		string body = string.Join('\n', lines);

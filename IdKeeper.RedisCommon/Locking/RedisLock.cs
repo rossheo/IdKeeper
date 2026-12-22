@@ -17,7 +17,8 @@ public sealed class RedisLock : IAsyncDisposable
 
 	public bool IsAcquired { get; }
 
-	internal RedisLock(IDatabase db, LuaScriptLoader scripts, RedisKey key, RedisValue token, bool isAcquired)
+	internal RedisLock(
+		IDatabase db, LuaScriptLoader scripts, RedisKey key, RedisValue token, bool isAcquired)
 	{
 		_db = db;
 		_scripts = scripts;

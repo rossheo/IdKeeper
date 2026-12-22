@@ -28,8 +28,9 @@ public sealed class RedisBackupMetadataStore(ILogger<RedisBackupMetadataStore> l
 		try
 		{
 			await using FileStream stream = File.OpenRead(path);
-			RedisBackupFileMetadata? metadata = await JsonSerializer.DeserializeAsync<RedisBackupFileMetadata>(
-				stream, cancellationToken: cancellationToken);
+			RedisBackupFileMetadata? metadata =
+				await JsonSerializer.DeserializeAsync<RedisBackupFileMetadata>(
+					stream, cancellationToken: cancellationToken);
 			return metadata ?? new RedisBackupFileMetadata();
 		}
 		catch (Exception ex)
@@ -74,8 +75,9 @@ public sealed class RedisBackupMetadataStore(ILogger<RedisBackupMetadataStore> l
 			try
 			{
 				await using FileStream stream = File.OpenRead(path);
-				RedisBackupFileMetadata? metadata = await JsonSerializer.DeserializeAsync<RedisBackupFileMetadata>(
-					stream, cancellationToken: cancellationToken);
+				RedisBackupFileMetadata? metadata =
+					await JsonSerializer.DeserializeAsync<RedisBackupFileMetadata>(
+						stream, cancellationToken: cancellationToken);
 				if (metadata is null || metadata.Keep)
 				{
 					keep.Add(file.Name);

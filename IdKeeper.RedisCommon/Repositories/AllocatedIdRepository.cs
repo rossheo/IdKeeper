@@ -193,7 +193,8 @@ public sealed class AllocatedIdRepository(
 		return CountSetBits(bitmap);
 	}
 
-	public async Task<List<AllocatedId>> GetAllAsync(Int32 maxNodeIdInclusive, CancellationToken cancellationToken = default)
+	public async Task<List<AllocatedId>> GetAllAsync(
+		Int32 maxNodeIdInclusive, CancellationToken cancellationToken = default)
 	{
 		RedisValue raw = await Db.StringGetAsync(RedisKeyNames.AllocatedId.Bitmap);
 		byte[] bytes = raw.IsNullOrEmpty ? [] : (byte[])raw!;
@@ -213,7 +214,8 @@ public sealed class AllocatedIdRepository(
 			}
 		}
 
-		AllocatedId?[] entries = await Task.WhenAll(allocatedIds.Select(id => GetAsync(id, cancellationToken)));
+		AllocatedId?[] entries = await Task.WhenAll(
+			allocatedIds.Select(id => GetAsync(id, cancellationToken)));
 		return [.. entries.Where(e => e is not null).Select(e => e!)];
 	}
 
@@ -225,7 +227,8 @@ public sealed class AllocatedIdRepository(
 			return null;
 		}
 
-		Dictionary<string, string> fields = entries.ToDictionary(e => (string)e.Name!, e => (string)e.Value!);
+		Dictionary<string, string> fields = entries.ToDictionary(
+			e => (string)e.Name!, e => (string)e.Value!);
 		return new AllocatedId
 		{
 			Id = id,
@@ -234,7 +237,9 @@ public sealed class AllocatedIdRepository(
 			UpdatedAtUtc = fields.GetValueOrDefault("UpdatedAtUtc")?.ToUtcDateTimeOrNull(),
 			ExpiredAtUtc = fields["ExpiredAtUtc"].ToUtcDateTime(),
 			IgnoreExpire = fields.GetValueOrDefault("IgnoreExpire") == "1",
-			Description = string.IsNullOrEmpty(fields.GetValueOrDefault("Description")) ? null : fields["Description"],
+			Description = string.IsNullOrEmpty(fields.GetValueOrDefault("Description"))
+				? null
+				: fields["Description"],
 		};
 	}
 

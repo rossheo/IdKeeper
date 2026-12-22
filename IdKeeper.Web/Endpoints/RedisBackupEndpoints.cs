@@ -22,7 +22,8 @@ public static class RedisBackupEndpoints
 			using MemoryStream stream = new();
 			Int32 count = await backupService.ExportAsync(stream);
 
-			await auditLogRepository.AppendAsync(AuditLogAction.RedisBackupExported, actor, detail: $"{count} keys");
+			await auditLogRepository.AppendAsync(
+				AuditLogAction.RedisBackupExported, actor, detail: $"{count} keys");
 
 			string fileName = $"idkeeper-redis-backup-{DateTime.UtcNow:yyyyMMdd-HHmmss}.ndjson";
 			return TypedResults.File(stream.ToArray(), "application/x-ndjson", fileName);

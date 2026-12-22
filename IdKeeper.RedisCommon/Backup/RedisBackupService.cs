@@ -45,7 +45,8 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 	public async Task<Int32> ExportAsync(Stream output, CancellationToken cancellationToken = default)
 	{
 		IDatabase db = multiplexer.GetDatabase();
-		await using StreamWriter writer = new(output, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), leaveOpen: true);
+		await using StreamWriter writer = new(
+			output, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), leaveOpen: true);
 		Int32 count = 0;
 
 		await foreach (RedisKey key in EnumerateKeysAsync(cancellationToken))
@@ -186,7 +187,8 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 
 		try
 		{
-			await foreach ((Int32 lineNumber, BackupEntry entry) in ReadEntriesAsync(input, cancellationToken))
+			await foreach ((Int32 lineNumber, BackupEntry entry)
+				in ReadEntriesAsync(input, cancellationToken))
 			{
 				bool isForeignKey = IsForeignKey(entry.Key);
 				if (isForeignKey)
@@ -363,8 +365,9 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 					continue;
 				}
 
-				await foreach (RedisKey key in destinationServer.KeysAsync(
-					pattern: RedisKeyNames.AllKeysPattern, pageSize: ScanPageSize).WithCancellation(cancellationToken))
+				await foreach (RedisKey key in destinationServer
+					.KeysAsync(pattern: RedisKeyNames.AllKeysPattern, pageSize: ScanPageSize)
+					.WithCancellation(cancellationToken))
 				{
 					await destinationDb.KeyDeleteAsync(key);
 				}
@@ -383,7 +386,8 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 				case RedisType.String when key == RedisKeyNames.AllocatedId.Bitmap:
 					// 덮어쓰면 대상에만 있는 할당이 빈 것으로 보이므로 비트를 더하기만 한다.
 					HashSet<Int32> sourceIds = await GetAllocatedIdsAsync(sourceDb);
-					await Task.WhenAll(sourceIds.Select(id => destinationDb.StringSetBitAsync(key, id, true)));
+					await Task.WhenAll(
+						sourceIds.Select(id => destinationDb.StringSetBitAsync(key, id, true)));
 					break;
 
 				case RedisType.String:
@@ -420,7 +424,8 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 					// 들어가면 대상의 Web이 쿠키와 웹훅을 전혀 복호화하지 못한다.
 					HashSet<RedisValue> existing = [.. await destinationDb.ListRangeAsync(key, 0, -1)];
 					RedisValue[] list =
-						[.. (await sourceDb.ListRangeAsync(key, 0, -1)).Where(item => !existing.Contains(item))];
+						[.. (await sourceDb.ListRangeAsync(key, 0, -1))
+							.Where(item => !existing.Contains(item))];
 					if (list.Length > 0)
 					{
 						await destinationDb.ListRightPushAsync(key, list);
@@ -447,7 +452,8 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 	{
 		byte[] bitmap = (byte[]?)await db.StringGetAsync(RedisKeyNames.AllocatedId.Bitmap) ?? [];
 		// Redis 비트맵은 각 바이트의 최상위 비트가 가장 작은 번호다.
-		return [.. Enumerable.Range(0, bitmap.Length * 8).Where(id => (bitmap[id / 8] & (0x80 >> (id % 8))) != 0)];
+		return [.. Enumerable.Range(0, bitmap.Length * 8)
+			.Where(id => (bitmap[id / 8] & (0x80 >> (id % 8))) != 0)];
 	}
 
 	/// <summary>
@@ -484,8 +490,9 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 				continue;
 			}
 
-			await foreach (RedisKey key in server.KeysAsync(
-				pattern: RedisKeyNames.AllKeysPattern, pageSize: ScanPageSize).WithCancellation(cancellationToken))
+			await foreach (RedisKey key in server
+				.KeysAsync(pattern: RedisKeyNames.AllKeysPattern, pageSize: ScanPageSize)
+				.WithCancellation(cancellationToken))
 			{
 				yield return key;
 			}

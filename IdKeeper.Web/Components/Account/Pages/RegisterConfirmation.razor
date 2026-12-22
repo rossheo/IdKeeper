@@ -14,30 +14,30 @@
 <p role="alert">Please check your email to confirm your account.</p>
 
 @code {
-    private string? statusMessage;
+	private string? statusMessage;
 
-    [CascadingParameter]
-    private HttpContext HttpContext { get; set; } = default!;
+	[CascadingParameter]
+	private HttpContext HttpContext { get; set; } = default!;
 
-    [SupplyParameterFromQuery]
-    private string? Email { get; set; }
+	[SupplyParameterFromQuery]
+	private string? Email { get; set; }
 
-    [SupplyParameterFromQuery]
-    private string? ReturnUrl { get; set; }
+	[SupplyParameterFromQuery]
+	private string? ReturnUrl { get; set; }
 
-    protected override async Task OnInitializedAsync()
-    {
-        if (Email is null)
-        {
-            RedirectManager.RedirectTo("");
-            return;
-        }
+	protected override async Task OnInitializedAsync()
+	{
+		if (Email is null)
+		{
+			RedirectManager.RedirectTo("");
+			return;
+		}
 
-        var user = await UserManager.FindByEmailAsync(Email);
-        if (user is null)
-        {
-            HttpContext.Response.StatusCode = StatusCodes.Status404NotFound;
-            statusMessage = "Error finding user for unspecified email";
-        }
-    }
+		var user = await UserManager.FindByEmailAsync(Email);
+		if (user is null)
+		{
+			HttpContext.Response.StatusCode = StatusCodes.Status404NotFound;
+			statusMessage = "Error finding user for unspecified email";
+		}
+	}
 }

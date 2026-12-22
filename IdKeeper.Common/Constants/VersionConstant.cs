@@ -11,7 +11,8 @@ public class VersionConstant
 		Assembly asm = Assembly.GetEntryAssembly() ?? Assembly.GetExecutingAssembly();
 		string serviceName = asm.GetName().Name ?? "unknown";
 		string informational =
-			asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+			asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+			?? "unknown";
 		string fileVersion = asm.GetCustomAttribute<AssemblyFileVersionAttribute>()?.Version ?? "unknown";
 		string assemblyVersion = asm.GetName().Version?.ToString() ?? "unknown";
 

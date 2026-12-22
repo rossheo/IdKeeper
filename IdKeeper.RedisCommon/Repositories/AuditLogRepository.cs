@@ -47,7 +47,9 @@ public sealed class AuditLogRepository(IConnectionMultiplexer multiplexer)
 	{
 		Int64 offset = (Int64)page * pageSize;
 
-		if (actionFilter is null && string.IsNullOrEmpty(actorFilter) && string.IsNullOrEmpty(requesterFilter))
+		if (actionFilter is null
+			&& string.IsNullOrEmpty(actorFilter)
+			&& string.IsNullOrEmpty(requesterFilter))
 		{
 			Int64 totalCount = await Db.SortedSetLengthAsync(RedisKeyNames.AuditLog.All);
 			RedisValue[] pageIds = await Db.SortedSetRangeByRankAsync(
@@ -62,7 +64,8 @@ public sealed class AuditLogRepository(IConnectionMultiplexer multiplexer)
 		foreach (RedisValue[] ids in allIds.Chunk(FilterBatchSize))
 		{
 			RedisValue[][] rows = await Task.WhenAll(ids.Select(id =>
-				Db.HashGetAsync(RedisKeyNames.AuditLog.Entry((Int64)id), FilterFields))).WaitAsync(cancellationToken);
+					Db.HashGetAsync(RedisKeyNames.AuditLog.Entry((Int64)id), FilterFields)))
+				.WaitAsync(cancellationToken);
 			for (Int32 i = 0; i < ids.Length; i++)
 			{
 				if (IsMatch(rows[i], actionFilter, actorFilter, requesterFilter))
@@ -110,15 +113,22 @@ public sealed class AuditLogRepository(IConnectionMultiplexer multiplexer)
 			return null;
 		}
 
-		Dictionary<string, string> fields = entries.ToDictionary(e => (string)e.Name!, e => (string)e.Value!);
+		Dictionary<string, string> fields = entries.ToDictionary(
+			e => (string)e.Name!, e => (string)e.Value!);
 		return new AuditLog
 		{
 			Id = id,
 			Action = fields.GetValueOrDefault("Action", string.Empty),
 			Actor = fields.GetValueOrDefault("Actor", string.Empty),
-			Requester = string.IsNullOrEmpty(fields.GetValueOrDefault("Requester")) ? null : fields["Requester"],
-			AffectedIds = string.IsNullOrEmpty(fields.GetValueOrDefault("AffectedIds")) ? null : fields["AffectedIds"],
-			RemoteIp = string.IsNullOrEmpty(fields.GetValueOrDefault("RemoteIp")) ? null : fields["RemoteIp"],
+			Requester = string.IsNullOrEmpty(fields.GetValueOrDefault("Requester"))
+				? null
+				: fields["Requester"],
+			AffectedIds = string.IsNullOrEmpty(fields.GetValueOrDefault("AffectedIds"))
+				? null
+				: fields["AffectedIds"],
+			RemoteIp = string.IsNullOrEmpty(fields.GetValueOrDefault("RemoteIp"))
+				? null
+				: fields["RemoteIp"],
 			Detail = string.IsNullOrEmpty(fields.GetValueOrDefault("Detail")) ? null : fields["Detail"],
 			CreatedAtUtc = fields["CreatedAtUtc"].ToUtcDateTime(),
 		};

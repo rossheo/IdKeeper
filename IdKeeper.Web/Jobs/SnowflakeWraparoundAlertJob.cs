@@ -87,7 +87,8 @@ public class SnowflakeWraparoundAlertJob(
 		}
 
 		string message = $"⏰ IdKeeper Snowflake 타임스탬프 wrap-around까지 {label} 이내로 남았습니다. " +
-			$"({DateTimeConstant.GetRemainTime(wraparoundDateUtc)} 후, {wraparoundDateUtc:yyyy-MM-dd HH:mm} UTC) " +
+			$"({DateTimeConstant.GetRemainTime(wraparoundDateUtc)} 후, " +
+			$"{wraparoundDateUtc:yyyy-MM-dd HH:mm} UTC) " +
 			"그 이후에는 타임스탬프가 되돌아가 ID가 과거 ID와 겹치거나 정렬이 깨질 수 있습니다. " +
 			"/snowflakelayout에서 레이아웃을 점검하세요.";
 
