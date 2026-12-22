@@ -274,11 +274,13 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 	/// RDB 버전 12는 7.0 이하가 거부) 타입별 네이티브 커맨드(GET/HGETALL/SMEMBERS/
 	/// ZRANGE/LRANGE → SET/HSET/SADD/ZADD/RPUSH)로 값을 그대로 읽고 쓴다.
 	///
-	/// 대상에 노드 Id 할당이 있으면 purge 없이는 거부한다. 비트맵은 덮어쓰고 나머지 할당 키는
-	/// 병합되므로, 대상에서 사용 중인 Id가 빈 것으로 보여 재할당될 수 있다.
+	/// 대상에 노드 Id 할당이 있으면 purge나 force 없이는 거부한다. force는 두 할당 상태를 합친다.
+	/// 대상에만 있는 할당은 유지하고, 양쪽에서 쓰는 번호는 원본의 할당으로 바꾼다.
 	/// </summary>
+	/// <exception cref="RedisMigrationConflictException">대상에 할당이 있어 쓰기 전에 중단했다.</exception>
 	public async Task<Int32> MigrateAsync(
-		string destinationConnectionString, bool purgeBeforeMigrate, CancellationToken cancellationToken = default)
+		string destinationConnectionString, bool purgeBeforeMigrate, bool force = false,
+		CancellationToken cancellationToken = default)
 	{
 		await using ConnectionMultiplexer destination =
 			await ConnectionMultiplexer.ConnectAsync(destinationConnectionString);
@@ -290,15 +292,26 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 				"대상이 현재 사용 중인 Redis와 같습니다. 데이터를 보호하기 위해 중단했습니다.");
 		}
 
-		if (!purgeBeforeMigrate &&
-			await destinationDb.StringBitCountAsync(RedisKeyNames.AllocatedId.Bitmap) > 0)
+		IDatabase sourceDb = multiplexer.GetDatabase();
+		if (!purgeBeforeMigrate)
 		{
-			throw new InvalidOperationException(
-				"대상 Redis에 노드 Id 할당이 이미 있어 병합하면 Id가 중복될 수 있습니다. 아무것도 바꾸지 않고 " +
-				"중단했습니다. 대상 데이터를 버려도 된다면 전체 삭제 옵션을 켜고 다시 실행하세요.");
-		}
+			HashSet<Int32> destinationIds = await GetAllocatedIdsAsync(destinationDb);
+			if (destinationIds.Count > 0)
+			{
+				HashSet<Int32> overlap = await GetAllocatedIdsAsync(sourceDb);
+				overlap.IntersectWith(destinationIds);
+				if (!force)
+				{
+					throw new RedisMigrationConflictException(destinationIds.Count, overlap.Count);
+				}
 
-		if (purgeBeforeMigrate)
+				// 원본에서 만료를 무시하는 Id는 원본 인덱스에 없어 병합해도 덮어써지지 않는다.
+				// 대상의 옛 만료 시각이 남으면 사용 중인 Id가 회수되므로 먼저 지운다.
+				await destinationDb.SortedSetRemoveAsync(
+					RedisKeyNames.AllocatedId.ExpiryIndex, [.. overlap.Select(id => (RedisValue)id)]);
+			}
+		}
+		else
 		{
 			foreach (EndPoint endpoint in destination.GetEndPoints())
 			{
@@ -316,7 +329,6 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 			}
 		}
 
-		IDatabase sourceDb = multiplexer.GetDatabase();
 		Int32 count = 0;
 
 		await foreach (RedisKey key in EnumerateKeysAsync(cancellationToken))
@@ -326,6 +338,12 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 
 			switch (type)
 			{
+				case RedisType.String when key == RedisKeyNames.AllocatedId.Bitmap:
+					// 덮어쓰면 대상에만 있는 할당이 빈 것으로 보이므로 비트를 더하기만 한다.
+					HashSet<Int32> sourceIds = await GetAllocatedIdsAsync(sourceDb);
+					await Task.WhenAll(sourceIds.Select(id => destinationDb.StringSetBitAsync(key, id, true)));
+					break;
+
 				case RedisType.String:
 					RedisValue str = await sourceDb.StringGetAsync(key);
 					await destinationDb.StringSetAsync(key, str);
@@ -377,6 +395,13 @@ public sealed class RedisBackupService(IConnectionMultiplexer multiplexer)
 		}
 
 		return count;
+	}
+
+	private static async Task<HashSet<Int32>> GetAllocatedIdsAsync(IDatabase db)
+	{
+		byte[] bitmap = (byte[]?)await db.StringGetAsync(RedisKeyNames.AllocatedId.Bitmap) ?? [];
+		// Redis 비트맵은 각 바이트의 최상위 비트가 가장 작은 번호다.
+		return [.. Enumerable.Range(0, bitmap.Length * 8).Where(id => (bitmap[id / 8] & (0x80 >> (id % 8))) != 0)];
 	}
 
 	/// <summary>

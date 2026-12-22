@@ -210,9 +210,9 @@
 				버전에 관계없이 동작합니다.
 			</MudText>
 			<MudText Typo="Typo.body2" Class="mb-4" Color="Color.Secondary">
-				대상에 노드 Id 할당이 이미 있으면 Id 중복을 막기 위해 거부합니다.
-				이전에 이관했거나 이관이 도중에 실패한 대상도 마찬가지이며,
-				대상 데이터를 버려도 될 때만 아래 전체 삭제를 켜고 실행하세요.
+				전체 삭제를 켜지 않았는데 대상에 노드 Id 할당이 이미 있으면 Id가 중복될 수 있어,
+				아무것도 바꾸지 않은 상태에서 강제로 진행할지 다시 묻습니다.
+				이전에 이관했거나 이관이 도중에 실패한 대상도 마찬가지입니다.
 			</MudText>
 
 			<MudStack Spacing="2">
@@ -646,7 +646,9 @@
 		Int32 currentKeyCount = await RedisBackupService.CountKeysAsync();
 
 		string target = $"{_migrationHost}:{_migrationPort}";
-		string message = _purgeBeforeMigrate
+		string connectionString = BuildMigrationConnectionString();
+		bool purge = _purgeBeforeMigrate;
+		string message = purge
 			? $"이 Redis의 \"{RedisKeyNames.AllKeysPattern}\" 전체({currentKeyCount}개 키)를 {target}로 이관합니다. " +
 			  $"대상 Redis의 기존 \"{RedisKeyNames.AllKeysPattern}\"는 먼저 전부 삭제됩니다. " +
 			  "되돌릴 수 없습니다. 계속할까요?"
@@ -659,7 +661,7 @@
 			yesText: "마이그레이션 실행",
 			cancelText: "취소");
 
-		if (confirmed != true)
+		if (confirmed != true || _migrating)
 		{
 			return;
 		}
@@ -669,12 +671,26 @@
 
 		try
 		{
-			string connectionString = BuildMigrationConnectionString();
-			Int32 migratedCount = await RedisBackupService.MigrateAsync(connectionString, _purgeBeforeMigrate);
+			bool force = false;
+			Int32 migratedCount;
+			try
+			{
+				migratedCount = await RedisBackupService.MigrateAsync(connectionString, purge);
+			}
+			catch (RedisMigrationConflictException ex)
+			{
+				if (!await ConfirmForceMigrateAsync(target, ex))
+				{
+					Snackbar.Add("마이그레이션을 취소했습니다. 대상은 바뀌지 않았습니다.", Severity.Info);
+					return;
+				}
+				force = true;
+				migratedCount = await RedisBackupService.MigrateAsync(connectionString, purge, force);
+			}
 
 			await AuditLogRepository.AppendAsync(
 				AuditLogAction.RedisMigrated, _actor,
-				detail: $"{_migrationHost}:{_migrationPort}, {migratedCount} keys, purge={_purgeBeforeMigrate}");
+				detail: $"{target}, {migratedCount} keys, purge={purge}, force={force}");
 
 			Snackbar.Add($"마이그레이션 완료: {migratedCount}개 키.", Severity.Success);
 		}
@@ -687,6 +703,19 @@
 			_migrating = false;
 			StateHasChanged();
 		}
+	}
+
+	private async Task<bool> ConfirmForceMigrateAsync(string target, RedisMigrationConflictException conflict)
+	{
+		string message =
+			$"{target}에 노드 Id 할당이 {conflict.DestinationCount}개 있고, " +
+			$"그중 {conflict.OverlapCount}개는 이 Redis의 할당과 번호가 겹칩니다. " +
+			"강제로 진행하면 대상에만 있는 할당은 유지하고, 겹치는 번호는 이 Redis의 할당으로 바꿉니다. " +
+			"겹치는 번호를 쓰던 대상 쪽 클라이언트는 다음 갱신 전까지 계속 발급해 Snowflake Id가 " +
+			"중복될 수 있으므로 먼저 종료하세요. 되돌릴 수 없습니다. 강제로 진행할까요?";
+
+		return await DialogService.ShowMessageBoxAsync(
+			"노드 Id 중복 위험", message, yesText: "강제로 진행", cancelText: "취소") == true;
 	}
 
 	private async Task ConfirmAndImportScheduledAsync()
