@@ -6,6 +6,11 @@ namespace IdKeeper.Database.Redis.Repositories;
 
 public sealed class AuditLogRepository(IConnectionMultiplexer multiplexer)
 {
+	// 필터 조회에서 한 번에 요청하는 항목 수. 왕복 횟수를 줄이면서 Redis를 오래 붙잡지 않는 크기로 둔다.
+	private const Int32 FilterBatchSize = 500;
+
+	private static readonly RedisValue[] FilterFields = ["Action", "Actor", "Requester"];
+
 	private IDatabase Db => multiplexer.GetDatabase();
 
 	public async Task AppendAsync(
@@ -31,47 +36,70 @@ public sealed class AuditLogRepository(IConnectionMultiplexer multiplexer)
 	}
 
 	/// <summary>
-	/// 시간 역순으로 최근 항목부터 조회 후 애플리케이션 메모리에서 Action(완전일치)/
-	/// Actor·Requester(부분일치) 필터를 적용한다. 90일 보존 정책으로 규모가 제한되어
-	/// 별도 인덱스 없이도 허용 가능한 트레이드오프로 판단(계획 문서 참조).
+	/// 시간 역순으로 한 페이지를 조회한다. 필터가 없으면 해당 페이지만 읽는다. 필터가 있으면 전체 건수를
+	/// 세야 하므로 모든 항목을 훑되, 비교에 필요한 필드만 묶음으로 읽고 본문은 해당 페이지만 읽는다.
+	/// Action은 완전일치, Actor·Requester는 부분일치다. 90일 보존 정책으로 규모가 제한되어 별도 인덱스는
+	/// 두지 않는다.
 	/// </summary>
 	public async Task<(List<AuditLog> Items, Int32 TotalCount)> QueryAsync(
 		string? actionFilter, string? actorFilter, string? requesterFilter,
 		Int32 page, Int32 pageSize, CancellationToken cancellationToken = default)
 	{
-		RedisValue[] allIds = await Db.SortedSetRangeByScoreAsync(
-			RedisKeyNames.AuditLog.All, order: Order.Descending);
+		Int64 offset = (Int64)page * pageSize;
 
-		List<AuditLog> matched = [];
-		foreach (RedisValue idValue in allIds)
+		if (actionFilter is null && string.IsNullOrEmpty(actorFilter) && string.IsNullOrEmpty(requesterFilter))
 		{
-			AuditLog? entry = await GetAsync((Int64)idValue, cancellationToken);
-			if (entry is null)
-			{
-				continue;
-			}
-
-			if (actionFilter is not null && entry.Action != actionFilter)
-			{
-				continue;
-			}
-			if (!string.IsNullOrEmpty(actorFilter) &&
-				!entry.Actor.Contains(actorFilter, StringComparison.OrdinalIgnoreCase))
-			{
-				continue;
-			}
-			if (!string.IsNullOrEmpty(requesterFilter) &&
-				(entry.Requester is null ||
-					!entry.Requester.Contains(requesterFilter, StringComparison.OrdinalIgnoreCase)))
-			{
-				continue;
-			}
-
-			matched.Add(entry);
+			Int64 totalCount = await Db.SortedSetLengthAsync(RedisKeyNames.AuditLog.All);
+			RedisValue[] pageIds = await Db.SortedSetRangeByRankAsync(
+				RedisKeyNames.AuditLog.All, offset, offset + pageSize - 1, Order.Descending);
+			return (await GetManyAsync(pageIds, cancellationToken), (Int32)totalCount);
 		}
 
-		List<AuditLog> pageItems = [.. matched.Skip(page * pageSize).Take(pageSize)];
-		return (pageItems, matched.Count);
+		RedisValue[] allIds = await Db.SortedSetRangeByRankAsync(
+			RedisKeyNames.AuditLog.All, order: Order.Descending);
+
+		List<RedisValue> matchedIds = [];
+		foreach (RedisValue[] ids in allIds.Chunk(FilterBatchSize))
+		{
+			RedisValue[][] rows = await Task.WhenAll(ids.Select(id =>
+				Db.HashGetAsync(RedisKeyNames.AuditLog.Entry((Int64)id), FilterFields))).WaitAsync(cancellationToken);
+			for (Int32 i = 0; i < ids.Length; i++)
+			{
+				if (IsMatch(rows[i], actionFilter, actorFilter, requesterFilter))
+				{
+					matchedIds.Add(ids[i]);
+				}
+			}
+		}
+
+		RedisValue[] matchedPageIds = [.. matchedIds.Skip((Int32)offset).Take(pageSize)];
+		return (await GetManyAsync(matchedPageIds, cancellationToken), matchedIds.Count);
+	}
+
+	// FilterFields 순서(Action, Actor, Requester)로 읽은 값을 비교한다.
+	private static bool IsMatch(
+		RedisValue[] row, string? actionFilter, string? actorFilter, string? requesterFilter)
+	{
+		// Action은 모든 항목에 있으므로, 없으면 인덱스에만 남고 본문은 지워진 항목이다.
+		if (row[0].IsNull)
+		{
+			return false;
+		}
+
+		return (actionFilter is null || row[0] == actionFilter)
+			&& Contains(row[1], actorFilter)
+			&& Contains(row[2], requesterFilter);
+
+		static bool Contains(RedisValue value, string? filter) =>
+			string.IsNullOrEmpty(filter)
+			|| ((string?)value ?? string.Empty).Contains(filter, StringComparison.OrdinalIgnoreCase);
+	}
+
+	private async Task<List<AuditLog>> GetManyAsync(RedisValue[] ids, CancellationToken cancellationToken)
+	{
+		AuditLog?[] entries = await Task.WhenAll(
+			ids.Select(id => GetAsync((Int64)id, cancellationToken))).WaitAsync(cancellationToken);
+		return [.. entries.OfType<AuditLog>()];
 	}
 
 	public async Task<AuditLog?> GetAsync(Int64 id, CancellationToken cancellationToken = default)
