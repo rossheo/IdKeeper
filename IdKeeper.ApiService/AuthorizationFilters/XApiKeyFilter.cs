@@ -89,7 +89,8 @@ public class XApiKeyFilter : IAsyncAuthorizationFilter
 			return false;
 		}
 
-		if (!_cidrCache.IsLoaded)
+		CidrSnapshot? allowed = _cidrCache.Current;
+		if (allowed is null)
 		{
 			_logger.LogWarning("CIDR cache is not yet loaded.");
 			context.Result = new ObjectResult("Service temporarily unavailable.")
@@ -97,10 +98,8 @@ public class XApiKeyFilter : IAsyncAuthorizationFilter
 			return false;
 		}
 
-		IPNetwork[] allowedNetworks = _cidrCache.Networks;
-
-		// 허용 CIDR이 하나도 등록되지 않은 경우 IP 제한 없이 전체 허용한다 (의도된 정책).
-		if (allowedNetworks.Length == 0)
+		// CIDR과 호스트명이 하나도 등록되지 않은 경우 IP 제한 없이 전체 허용한다 (의도된 정책).
+		if (!allowed.IsRestricted)
 		{
 			return true;
 		}
@@ -111,10 +110,21 @@ public class XApiKeyFilter : IAsyncAuthorizationFilter
 				return true;
 		}
 
-		foreach (IPNetwork network in allowedNetworks)
+		foreach (IPNetwork network in allowed.Networks)
 		{
 			if (network.Contains(clientIp))
 				return true;
+		}
+
+		if (allowed.HasUnresolvedHostname)
+		{
+			// 해석하지 못한 호스트명의 IP일 수 있어 거부를 확정하지 않는다. 허용하지는 않되
+			// 클라이언트가 재시도하도록 일시 오류로 응답한다.
+			_logger.LogWarning(
+				"Client IP is not allowed while some hostnames are unresolved. {ClientIp}", clientIp);
+			context.Result = new ObjectResult("Service temporarily unavailable.")
+				{ StatusCode = StatusCodes.Status503ServiceUnavailable };
+			return false;
 		}
 
 		_logger.LogWarning("Forbidden IP address. {ClientIp}", clientIp);

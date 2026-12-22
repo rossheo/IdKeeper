@@ -121,7 +121,9 @@
 				<NoRecordsContent>
 					<MudText Typo="Typo.h6" Class="d-flex justify-center py-4">
 						<MudIcon Icon="@Icons.Material.Filled.Info" Color="Color.Primary" Class="mr-2" />
-						Allow all ip ranges.
+						@(_hostnameItems.Count == 0
+							? "Allow all ip ranges."
+							: "등록된 CIDR이 없습니다. 아래 DDNS 호스트만 허용됩니다.")
 					</MudText>
 				</NoRecordsContent>
 			</MudTable>

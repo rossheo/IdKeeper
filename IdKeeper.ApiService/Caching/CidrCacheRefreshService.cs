@@ -18,10 +18,13 @@ public sealed class CidrCacheRefreshService(
 	ILogger<CidrCacheRefreshService> logger) : BackgroundService
 {
 	// 호스트명 DNS 재해석 실패 시(일시적 NXDOMAIN/타임아웃) 접근을 바로 막지 않고
-	// 마지막으로 성공한 해석 결과를 유지하기 위한 상태. ExecuteAsync의 단일 루프에서만
-	// 순차 접근하므로 동시성 보호가 필요 없다.
+	// 마지막으로 성공한 해석 결과를 유지하기 위한 상태. _refreshLock 안에서만 접근한다.
 	private readonly Dictionary<string, IPNetwork[]> _lastKnownGoodByHostname =
 		new(StringComparer.OrdinalIgnoreCase);
+
+	// 변경 알림과 주기 갱신이 겹치면, 느린 DNS를 기다리던 옛 목록이 나중에 끝나면서 방금
+	// 바뀐 목록을 덮어쓸 수 있어 한 번에 하나씩만 갱신한다.
+	private readonly SemaphoreSlim _refreshLock = new(1, 1);
 
 	protected override async Task ExecuteAsync(CancellationToken stoppingToken)
 	{
@@ -53,8 +56,15 @@ public sealed class CidrCacheRefreshService(
 		}
 	}
 
+	public override void Dispose()
+	{
+		_refreshLock.Dispose();
+		base.Dispose();
+	}
+
 	private async Task RefreshAsync(CancellationToken ct)
 	{
+		await _refreshLock.WaitAsync(ct);
 		try
 		{
 			List<XApiAllowedCidr> cidrEntries = await cidrRepository.GetAllAsync(ct);
@@ -64,19 +74,33 @@ public sealed class CidrCacheRefreshService(
 				.Where(c => IPNetwork.TryParse(c.Cidr, out _))
 				.Select(c => IPNetwork.Parse(c.Cidr))];
 
+			Int32 unresolvedCount = 0;
 			foreach (XApiAllowedHostname hostnameEntry in hostnameEntries)
 			{
-				networks.AddRange(await ResolveHostnameAsync(hostnameEntry.Hostname, ct));
+				IPNetwork[] resolved = await ResolveHostnameAsync(hostnameEntry.Hostname, ct);
+				if (resolved.Length == 0)
+				{
+					++unresolvedCount;
+				}
+				networks.AddRange(resolved);
 			}
 
-			cidrCache.Update([.. networks]);
+			cidrCache.Update(new CidrSnapshot(
+				[.. networks],
+				IsRestricted: cidrEntries.Count + hostnameEntries.Count > 0,
+				HasUnresolvedHostname: unresolvedCount > 0));
 			logger.LogInformation(
-				"CIDR cache refreshed. Cidr: {CidrCount}, Hostname: {HostnameCount}, TotalNetworks: {Total}",
-				cidrEntries.Count, hostnameEntries.Count, networks.Count);
+				"CIDR cache refreshed. Cidr: {CidrCount}, Hostname: {HostnameCount}," +
+				" Unresolved: {UnresolvedCount}, TotalNetworks: {Total}",
+				cidrEntries.Count, hostnameEntries.Count, unresolvedCount, networks.Count);
 		}
 		catch (Exception ex) when (!ct.IsCancellationRequested)
 		{
 			logger.LogError(ex, "Failed to refresh CIDR cache.");
+		}
+		finally
+		{
+			_refreshLock.Release();
 		}
 	}
 
@@ -102,7 +126,8 @@ public sealed class CidrCacheRefreshService(
 		catch (Exception ex) when (!ct.IsCancellationRequested)
 		{
 			// 일시적 DNS 장애로 정상 트래픽이 갑자기 막히지 않도록, 실패 시 마지막으로
-			// 성공한 해석 결과를 그대로 유지한다(빈 CIDR 목록=전체 허용과 같은 가용성 우선 철학).
+			// 성공한 해석 결과를 그대로 유지한다. 이전 결과도 없으면(재시작 직후 등) 빈 배열을
+			// 돌려주며, 이 경우 제한은 유지되고 XApiKeyFilter가 503으로 응답한다.
 			logger.LogWarning(ex,
 				"Failed to resolve DDNS hostname {Hostname}. Using last known IP if any.",
 				hostname);

@@ -60,6 +60,7 @@ docker compose up -d
   - `IdKeeper.Web`
     - MudBlazor 기반 관리자 페이지
       - X-API Key / 화이트리스트 관리
+        - CIDR과 DDNS 호스트명이 하나도 없으면 모든 IP를 허용한다. 하나라도 있으면 DNS 해석에 실패해도 제한을 유지한다
       - Id 목록 보기, 사용자/역할 관리, 감사 로그
       - Redis 백업(예약/수동) 관리
   - `IdKeeper.RedisCommon`, `IdKeeper.Common`, `IdKeeper.ServiceDefaults`
