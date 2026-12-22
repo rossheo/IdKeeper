@@ -1,5 +1,6 @@
 using Aspire.Hosting.Docker.Resources.ComposeNodes;
 using Aspire.Hosting.Docker.Resources.ServiceNodes;
+using IdKeeper.AppHost.Extensions;
 
 IDistributedApplicationBuilder builder = DistributedApplication.CreateBuilder(args);
 
@@ -50,7 +51,28 @@ var seq = builder.AddSeq("seq")
 
 var redis = builder.AddRedis("redis")
 	.WithImageTag("7-alpine")
-	.WithArgs("--appendonly", "yes", "--appendfsync", "everysec")
+	.WithArgs(context =>
+	{
+		string[] aofArgs = ["--appendonly", "yes", "--appendfsync", "everysec"];
+		if (context.ExecutionContext.IsRunMode)
+		{
+			foreach (string arg in aofArgs)
+			{
+				context.Args.Add(arg);
+			}
+			return;
+		}
+
+		// 퍼블리시 산출물은 `/bin/sh -c "redis-server ..."` 형태라, 뒤에 덧붙인 옵션은 redis가 아닌
+		// 셸의 인자가 되어 무시된다. 실행 명령 문자열 자체를 바꿔야 한다.
+		Int32 index = context.Args.Count - 1;
+		if (context.Args[index] is not string command ||
+			!command.StartsWith("redis-server ", StringComparison.Ordinal))
+		{
+			throw new InvalidOperationException("Aspire의 Redis 실행 명령 형식이 바뀌어 AOF를 설정할 수 없습니다.");
+		}
+		context.Args[index] = $"{RedisCommand.SeedAofFromRdb} && exec {command} {string.Join(' ', aofArgs)}";
+	})
 	.WithDataVolume("redis-data")
 	.WithLifetime(ContainerLifetime.Persistent)
 	.WithComputeEnvironment(composeEnv);

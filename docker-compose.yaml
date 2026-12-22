@@ -17,11 +17,7 @@ services:
     image: "docker.io/library/redis:7-alpine"
     command:
       - "-c"
-      - "redis-server --requirepass $$REDIS_PASSWORD --save 60 1"
-      - "--appendonly"
-      - "yes"
-      - "--appendfsync"
-      - "everysec"
+      - "if [ -f dump.rdb ] && [ ! -e appendonlydir ]; then rm -rf aof-seed && mkdir aof-seed && cp dump.rdb aof-seed/appendonly.aof.1.base.rdb && echo 'file appendonly.aof.1.base.rdb seq 1 type b' > aof-seed/appendonly.aof.manifest && sync && mv aof-seed appendonlydir; fi && exec redis-server --requirepass $$REDIS_PASSWORD --save 60 1 --appendonly yes --appendfsync everysec"
     entrypoint:
       - "/bin/sh"
     environment:
