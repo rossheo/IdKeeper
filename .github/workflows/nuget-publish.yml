@@ -27,7 +27,7 @@ jobs:
         run: dotnet pack IdKeeper.Client/IdKeeper.Client.csproj -c Release -o artifacts
 
       - name: Push to GitHub Packages
-        # 버전이 Major.YYMM.이번달커밋수라 push마다 값이 달라지지만, 워크플로를 재실행하면
+        # 버전이 Major.YYMM.커밋한달의커밋수라 push마다 값이 달라지지만, 워크플로를 재실행하면
         # 같은 버전을 다시 올리게 된다. GitHub Packages는 덮어쓰기를 허용하지 않으므로
         # --skip-duplicate로 흡수한다.
         run: >
