@@ -11,15 +11,11 @@
 		<PackageReference Include="Asp.Versioning.Mvc.ApiExplorer" />
 		<PackageReference Include="Asp.Versioning.OpenApi" />
 		<PackageReference Include="Aspire.Seq" />
+		<PackageReference Include="BlockedInteger" />
 		<PackageReference Include="Google.Protobuf" />
-		<PackageReference Include="Grpc.Tools" PrivateAssets="all" />
 		<PackageReference Include="IdGen" />
 		<PackageReference Include="Microsoft.AspNetCore.OpenApi" />
 		<PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" />
-	</ItemGroup>
-
-	<ItemGroup>
-		<Protobuf Include="Protos\default.proto" GrpcServices="None" />
 	</ItemGroup>
 
 	<ItemGroup>

@@ -1,6 +1,6 @@
+using Blocked.Integers;
 using Google.Protobuf;
 using IdKeeper.SnowflakeApiService.Responses;
-using IdKeeper.SnowflakeApiService.SegmentedIntegers;
 using Microsoft.AspNetCore.Mvc.Formatters;
 using Microsoft.Net.Http.Headers;
 
@@ -21,7 +21,7 @@ public sealed class ProtobufBlockedIntegerOutputFormatter : OutputFormatter
 		if (context.Object is not SnowflakeIdResponseV1Alloc response)
 			return;
 
-		Pb.BlockedInteger proto = BlockedInteger.Encode(response.Ids);
+		BlockedInteger proto = BlockedIntegers.Encode(response.Ids);
 
 		byte[] bytes = proto.ToByteArray();
 		context.HttpContext.Response.ContentLength = bytes.Length;

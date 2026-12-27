@@ -1,7 +1,7 @@
+using Blocked.Integers;
 using Google.Protobuf;
-using IdKeeper.SnowflakeApiService.SegmentedIntegers;
 using Xunit;
-using PbBlock = Pb.BlockedInteger.Types.Block;
+using PbBlock = Blocked.Integers.BlockedInteger.Types.Block;
 
 namespace IdKeeper.SnowflakeApiService.Tests;
 
@@ -39,29 +39,29 @@ public sealed class BlockedIntegerDecodeTests
 	[Fact]
 	public void Decode_ReadsEveryBlockType()
 	{
-		Pb.BlockedInteger proto = Proto(AllBlockTypes);
+		BlockedInteger proto = Proto(AllBlockTypes);
 
-		Assert.True(BlockedInteger.TryValidate(proto, out _));
-		Assert.Equal(AllBlockValues, BlockedInteger.Decode(proto));
+		Assert.True(BlockedIntegers.TryValidate(proto, out _));
+		Assert.Equal(AllBlockValues, BlockedIntegers.Decode(proto));
 	}
 
 	/// <summary>페이지 크기와 관계없이 전체 디코딩과 같은 값이 나와야 한다.</summary>
 	[Fact]
 	public void Pages_MatchFullDecode()
 	{
-		Pb.BlockedInteger proto = Proto(AllBlockTypes);
+		BlockedInteger proto = Proto(AllBlockTypes);
 
 		for (Int32 pageSize = 1; pageSize <= AllBlockValues.Length + 1; ++pageSize)
 		{
 			Int64[][] expected = [.. AllBlockValues.Chunk(pageSize)];
 
-			Assert.Equal(expected.Length, BlockedInteger.GetPageCount(proto, pageSize));
-			Assert.Equal(expected, BlockedInteger.DecodePages(proto, pageSize));
+			Assert.Equal(expected.Length, BlockedIntegers.GetPageCount(proto, pageSize));
+			Assert.Equal(expected, BlockedIntegers.DecodePages(proto, pageSize));
 			for (Int32 page = 0; page < expected.Length; ++page)
 			{
-				Assert.Equal(expected[page], BlockedInteger.DecodePage(proto, page, pageSize));
+				Assert.Equal(expected[page], BlockedIntegers.DecodePage(proto, page, pageSize));
 			}
-			Assert.Empty(BlockedInteger.DecodePage(proto, expected.Length, pageSize));
+			Assert.Empty(BlockedIntegers.DecodePage(proto, expected.Length, pageSize));
 		}
 	}
 
@@ -73,20 +73,20 @@ public sealed class BlockedIntegerDecodeTests
 	// 곱하면 정확히 2^64이라, 넘침을 막지 않으면 첫 페이지가 나온다.
 	[InlineData(1L << 62, 4)]
 	public void DecodePage_HugeIndex_ReturnsEmpty(Int64 pageIndex, Int32 pageSize)
-		=> Assert.Empty(BlockedInteger.DecodePage(Proto(AllBlockTypes), pageIndex, pageSize));
+		=> Assert.Empty(BlockedIntegers.DecodePage(Proto(AllBlockTypes), pageIndex, pageSize));
 
 	[Fact]
 	public void Pages_RejectInvalidArguments()
 	{
-		Pb.BlockedInteger proto = new();
+		BlockedInteger proto = new();
 
-		Assert.Equal(0, BlockedInteger.GetPageCount(proto, 10));
-		Assert.Empty(BlockedInteger.DecodePages(proto, 10));
-		Assert.Throws<ArgumentOutOfRangeException>(() => BlockedInteger.GetPageCount(proto, 0));
-		Assert.Throws<ArgumentOutOfRangeException>(() => BlockedInteger.DecodePage(proto, -1, 10));
-		Assert.Throws<ArgumentOutOfRangeException>(() => BlockedInteger.DecodePage(proto, 0, 0));
+		Assert.Equal(0, BlockedIntegers.GetPageCount(proto, 10));
+		Assert.Empty(BlockedIntegers.DecodePages(proto, 10));
+		Assert.Throws<ArgumentOutOfRangeException>(() => BlockedIntegers.GetPageCount(proto, 0));
+		Assert.Throws<ArgumentOutOfRangeException>(() => BlockedIntegers.DecodePage(proto, -1, 10));
+		Assert.Throws<ArgumentOutOfRangeException>(() => BlockedIntegers.DecodePage(proto, 0, 0));
 		// 열거를 시작하기 전에 바로 실패해야 한다.
-		Assert.Throws<ArgumentOutOfRangeException>(() => { BlockedInteger.DecodePages(proto, 0); });
+		Assert.Throws<ArgumentOutOfRangeException>(() => { BlockedIntegers.DecodePages(proto, 0); });
 	}
 
 	// ── 외부 입력 검증 ───────────────────────────────────────────────────────────
@@ -142,12 +142,12 @@ public sealed class BlockedIntegerDecodeTests
 	public void TryValidate_LimitsTotalValues()
 	{
 		PbBlock block = new() { Constant = new() { Value = 1, Count = MaxBlockValues } };
-		Pb.BlockedInteger proto = Proto(block, block);
+		BlockedInteger proto = Proto(block, block);
 
-		Assert.True(BlockedInteger.TryValidate(proto, MaxBlockValues * 2, out _));
-		Assert.False(BlockedInteger.TryValidate(proto, (MaxBlockValues * 2) - 1, out List<string> errors));
+		Assert.True(BlockedIntegers.TryValidate(proto, MaxBlockValues * 2, out _));
+		Assert.False(BlockedIntegers.TryValidate(proto, (MaxBlockValues * 2) - 1, out List<string> errors));
 		Assert.Single(errors);
-		Assert.Throws<ArgumentOutOfRangeException>(() => BlockedInteger.TryValidate(proto, 0, out _));
+		Assert.Throws<ArgumentOutOfRangeException>(() => BlockedIntegers.TryValidate(proto, 0, out _));
 	}
 
 	/// <summary>문제가 있는 블록을 모두, 몇 번째 블록인지와 함께 알려야 한다.</summary>
@@ -156,7 +156,7 @@ public sealed class BlockedIntegerDecodeTests
 	{
 		PbBlock valid = new() { Constant = new() { Count = 1 } };
 
-		Assert.False(BlockedInteger.TryValidate(
+		Assert.False(BlockedIntegers.TryValidate(
 			Proto(new PbBlock(), valid, new PbBlock { Constant = new() }), out List<string> errors));
 		Assert.Equal(2, errors.Count);
 		Assert.Contains("Block[0]", errors[0]);
@@ -168,8 +168,8 @@ public sealed class BlockedIntegerDecodeTests
 	[Fact]
 	public void Statistics_DescribeEncodedData()
 	{
-		Pb.BlockedInteger proto = Proto([.. AllBlockTypes, AllBlockTypes[0]]);
-		BlockedInteger.CompressionStatistics statistics = BlockedInteger.GetCompressionStatistics(proto);
+		BlockedInteger proto = Proto([.. AllBlockTypes, AllBlockTypes[0]]);
+		BlockedIntegers.CompressionStatistics statistics = BlockedIntegers.GetCompressionStatistics(proto);
 
 		Assert.Equal(AllBlockValues.Length + 5, statistics.TotalValues);
 		Assert.Equal(statistics.TotalValues * sizeof(Int64), statistics.OriginalSize);
@@ -178,20 +178,20 @@ public sealed class BlockedIntegerDecodeTests
 		Assert.Equal(2, statistics.BlockTypeDistribution["Constant"]);
 		Assert.Equal(8, statistics.BlockTypeDistribution.Count);
 
-		Assert.Equal(0.0, BlockedInteger.GetCompressionStatistics(new()).CompressionRatio);
+		Assert.Equal(0.0, BlockedIntegers.GetCompressionStatistics(new()).CompressionRatio);
 	}
 
 	private static void AssertValid(PbBlock block)
 	{
-		bool valid = BlockedInteger.TryValidate(Proto(block), out List<string> errors);
+		bool valid = BlockedIntegers.TryValidate(Proto(block), out List<string> errors);
 		Assert.True(valid, string.Join(" / ", errors));
 	}
 
 	private static void AssertInvalid(PbBlock block)
 	{
-		Assert.False(BlockedInteger.TryValidate(Proto(block), out List<string> errors));
+		Assert.False(BlockedIntegers.TryValidate(Proto(block), out List<string> errors));
 		Assert.NotEmpty(errors);
 	}
 
-	private static Pb.BlockedInteger Proto(params PbBlock[] blocks) => new() { Blocks = { blocks } };
+	private static BlockedInteger Proto(params PbBlock[] blocks) => new() { Blocks = { blocks } };
 }

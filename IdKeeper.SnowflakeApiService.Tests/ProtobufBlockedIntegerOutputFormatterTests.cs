@@ -1,6 +1,6 @@
+using Blocked.Integers;
 using IdKeeper.SnowflakeApiService.Formatters;
 using IdKeeper.SnowflakeApiService.Responses;
-using IdKeeper.SnowflakeApiService.SegmentedIntegers;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Formatters;
 using Xunit;
@@ -25,7 +25,7 @@ public sealed class ProtobufBlockedIntegerOutputFormatterTests
 
 		Assert.Equal("application/x-protobuf", context.HttpContext.Response.ContentType);
 		Assert.Equal(body.Length, context.HttpContext.Response.ContentLength);
-		Assert.Equal(ids, BlockedInteger.Decode(Pb.BlockedInteger.Parser.ParseFrom(body.ToArray())));
+		Assert.Equal(ids, BlockedIntegers.Decode(BlockedInteger.Parser.ParseFrom(body.ToArray())));
 	}
 
 	/// <summary>다른 응답 형식은 JSON 등 다음 포매터가 처리하도록 넘겨야 한다.</summary>

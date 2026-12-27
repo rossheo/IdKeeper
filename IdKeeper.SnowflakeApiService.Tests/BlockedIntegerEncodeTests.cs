@@ -1,8 +1,8 @@
+using Blocked.Integers;
 using Google.Protobuf;
-using IdKeeper.SnowflakeApiService.SegmentedIntegers;
 using Xunit;
-using BlockCase = Pb.BlockedInteger.Types.Block.BlockOneofOneofCase;
-using PbBlock = Pb.BlockedInteger.Types.Block;
+using BlockCase = Blocked.Integers.BlockedInteger.Types.Block.BlockOneofOneofCase;
+using PbBlock = Blocked.Integers.BlockedInteger.Types.Block;
 
 namespace IdKeeper.SnowflakeApiService.Tests;
 
@@ -17,10 +17,10 @@ public sealed class BlockedIntegerEncodeTests
 	[Fact]
 	public void Empty_ProducesNoBlocks()
 	{
-		Pb.BlockedInteger proto = BlockedInteger.Encode(ReadOnlySpan<Int64>.Empty);
+		BlockedInteger proto = BlockedIntegers.Encode(ReadOnlySpan<Int64>.Empty);
 
 		Assert.Empty(proto.Blocks);
-		Assert.Empty(BlockedInteger.Decode(proto));
+		Assert.Empty(BlockedIntegers.Decode(proto));
 	}
 
 	// ── 전송 형식 ────────────────────────────────────────────────────────────────
@@ -67,7 +67,7 @@ public sealed class BlockedIntegerEncodeTests
 	[InlineData(new Int64[] { 0, 10, 19, 10 }, "0A083A0610141A020123")]
 	[InlineData(new Int64[] { 0, 1000, 200 }, "0A0D420B08E8071206E707E807D704")]
 	public void SerializedBytes_AreFixed(Int64[] values, string expectedHex)
-		=> Assert.Equal(expectedHex, Convert.ToHexString(BlockedInteger.Encode(values).ToByteArray()));
+		=> Assert.Equal(expectedHex, Convert.ToHexString(BlockedIntegers.Encode(values).ToByteArray()));
 
 	// ── 블록 선택 경계 ───────────────────────────────────────────────────────────
 
@@ -113,7 +113,7 @@ public sealed class BlockedIntegerEncodeTests
 
 		foreach (Int64[] values in new[] { constant, arithmetic, ascending, descending })
 		{
-			Assert.Equal(expectedBlocks, BlockedInteger.Encode(values).Blocks.Count);
+			Assert.Equal(expectedBlocks, BlockedIntegers.Encode(values).Blocks.Count);
 			BlockedIntegerAssert.RoundTrips(values);
 		}
 	}
@@ -251,9 +251,9 @@ public sealed class BlockedIntegerEncodeTests
 		Int64[] values = [9, 9, 9, 9, 9, 500, 3, 700, 1, 2, 3, 4, 5, 6];
 
 		Assert.Equal(
-			BlockedInteger.Encode(values.AsSpan()),
-			BlockedInteger.Encode(values.Select(v => v)));
-		Assert.Throws<ArgumentNullException>(() => BlockedInteger.Encode((IEnumerable<Int64>)null!));
+			BlockedIntegers.Encode(values.AsSpan()),
+			BlockedIntegers.Encode(values.Select(v => v)));
+		Assert.Throws<ArgumentNullException>(() => BlockedIntegers.Encode((IEnumerable<Int64>)null!));
 	}
 
 	/// <summary>빌려 쓰는 버퍼를 여러 스레드가 나눠 써도 서로의 값이 섞이지 않아야 한다.</summary>
@@ -264,20 +264,20 @@ public sealed class BlockedIntegerEncodeTests
 		{
 			Int64 first = (Int64)worker << 40;
 			Int64[] values = [.. Enumerable.Range(0, 2000).Select(i => first + ((Int64)i * i))];
-			Assert.Equal(values, BlockedInteger.Decode(BlockedInteger.Encode(values)));
+			Assert.Equal(values, BlockedIntegers.Decode(BlockedIntegers.Encode(values)));
 		});
 	}
 
 	private static void AssertSingleBlock(Int64[] values, PbBlock expected)
 	{
-		Assert.Equal(expected, Assert.Single(BlockedInteger.Encode(values).Blocks));
+		Assert.Equal(expected, Assert.Single(BlockedIntegers.Encode(values).Blocks));
 		BlockedIntegerAssert.RoundTrips(values);
 	}
 
 	private static BlockCase[] Cases(Int64[] values)
 	{
 		BlockedIntegerAssert.RoundTrips(values);
-		return [.. BlockedInteger.Encode(values).Blocks.Select(b => b.BlockOneofCase)];
+		return [.. BlockedIntegers.Encode(values).Blocks.Select(b => b.BlockOneofCase)];
 	}
 }
 
@@ -286,14 +286,14 @@ internal static class BlockedIntegerAssert
 	/// <summary>직렬화까지 거친 결과가 원래 값과 같고, 인코더의 출력이 검증을 통과하는지 확인한다.</summary>
 	public static void RoundTrips(Int64[] values)
 	{
-		Pb.BlockedInteger encoded = BlockedInteger.Encode(values);
-		Pb.BlockedInteger received = Pb.BlockedInteger.Parser.ParseFrom(encoded.ToByteArray());
+		BlockedInteger encoded = BlockedIntegers.Encode(values);
+		BlockedInteger received = BlockedInteger.Parser.ParseFrom(encoded.ToByteArray());
 
-		if (!values.SequenceEqual(BlockedInteger.Decode(received)))
+		if (!values.SequenceEqual(BlockedIntegers.Decode(received)))
 		{
 			Assert.Fail($"복원한 값이 다르다: [{string.Join(", ", values)}]");
 		}
-		if (!BlockedInteger.TryValidate(received, values.Length, out List<string> errors))
+		if (!BlockedIntegers.TryValidate(received, values.Length, out List<string> errors))
 		{
 			Assert.Fail($"{string.Join(" / ", errors)}: [{string.Join(", ", values)}]");
 		}
