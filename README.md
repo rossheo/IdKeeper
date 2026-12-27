@@ -81,6 +81,7 @@ Redis는 변경 사항을 AOF로 1초마다 디스크에 기록하므로, 갑자
           - Docker Compose: `docker compose exec web dotnet IdKeeper.Web.dll reset-password <UserName>`
       - Redis 백업(예약/수동) 관리
         - 예약 백업이 30분 넘게 밀리면 매시 정각에 Discord로 알린다(성공할 때까지 반복)
+        - 예약 백업은 클러스터 안에만 저장되므로, 내려받은 파일을 클러스터 밖에 따로 보관한다. 마지막으로 내려받은 백업이 3개월 넘게 지났거나 기록이 없으면 화면에 경고를 표시하고 매주 월요일 10시에 Discord로 알린다
   - `IdKeeper.RedisCommon`, `IdKeeper.Common`, `IdKeeper.ServiceDefaults`
     - 서비스 간 공유 Redis 접근/도메인 모델, OpenTelemetry 등 공통 설정
   - `IdKeeper.AppHost`

@@ -103,6 +103,11 @@ public static class RedisKeyNames
 		public static string Settings => "IdKeeper/RedisBackupSchedule/Settings";
 	}
 
+	public static class RedisBackupExport
+	{
+		public static string LastExportedAtUtc => "IdKeeper/RedisBackupExport/LastExportedAtUtc";
+	}
+
 	// 백업/이관 코드가 잠깐 쓰고 지우는 확인용 키(비정상 종료에 대비해 TTL도 건다).
 	public static class RedisBackupProbe
 	{

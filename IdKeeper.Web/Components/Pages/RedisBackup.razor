@@ -5,6 +5,7 @@
 
 @inject RedisBackupService RedisBackupService
 @inject RedisBackupScheduleRepository RedisBackupScheduleRepository
+@inject RedisBackupExportRepository RedisBackupExportRepository
 @inject RedisBackupSetting RedisBackupSetting
 @inject RedisBackupJob RedisBackupJob
 @inject RedisBackupMetadataStore RedisBackupMetadataStore
@@ -50,12 +51,19 @@
 			<MudText Typo="Typo.h6" Class="mb-2">내보내기 (Export)</MudText>
 			<MudText Typo="Typo.body2" Class="mb-4" Color="Color.Secondary">
 				"@RedisKeyNames.AllKeysPattern" 전체 키를 NDJSON 파일로 내보냅니다.
+				예약 백업은 클러스터 안에만 저장되므로, 내려받은 파일을 클러스터 밖에 보관하세요.
 			</MudText>
+			<MudAlert Severity="@(IsExportOverdue ? Severity.Warning : Severity.Success)"
+					  Dense="true"
+					  Class="mb-4">
+				@LastExportText
+			</MudAlert>
 			<MudStack Row="true" Spacing="2">
 				<MudButton Variant="Variant.Filled"
 						   Color="Color.Primary"
 						   StartIcon="@Icons.Material.Filled.Download"
-						   Href="/redisbackup/export">
+						   Href="/redisbackup/export"
+						   OnClick="RefreshLastExportedAsync">
 					지금 내보내기
 				</MudButton>
 				<MudButton Variant="Variant.Outlined"
@@ -198,7 +206,8 @@
 							   Color="Color.Primary"
 							   StartIcon="@Icons.Material.Filled.Download"
 							   Disabled="@(_selectedScheduledFile is null)"
-							   Href="@GetSelectedScheduledDownloadUrl()">
+							   Href="@GetSelectedScheduledDownloadUrl()"
+							   OnClick="RefreshLastExportedAsync">
 						선택한 백업 다운로드
 					</MudButton>
 				</MudStack>
@@ -286,6 +295,8 @@
 	private Int32 _intervalMinutes = 1440;
 	private Int32 _retentionCount = 7;
 
+	private DateTime? _lastExportedUtc;
+
 	private List<BackupRow> _scheduledBackups = [];
 	private string? _selectedScheduledFile;
 
@@ -318,8 +329,42 @@
 		RedisBackupSchedule schedule = await RedisBackupScheduleRepository.GetAsync();
 		_intervalMinutes = schedule.IntervalMinutes;
 		_retentionCount = schedule.RetentionCount;
+		_lastExportedUtc = await RedisBackupExportRepository.GetLastExportedAsync();
 
 		await RefreshScheduledBackupsAsync();
+	}
+
+	private bool IsExportOverdue =>
+		RedisBackupExportAlertJob.IsOverdue(_lastExportedUtc, DateTime.UtcNow);
+
+	private string LastExportText
+	{
+		get
+		{
+			if (_lastExportedUtc is null)
+			{
+				return "마지막 내보내기: 기록 없음";
+			}
+
+			string elapsed = DateTimeConstant.GetElapsedTime(_lastExportedUtc).TrimStart('-');
+			string text = "마지막 내보내기: " +
+				$"{DateTimeConstant.ConvertDateTime(_lastExportedUtc, useKst: true)} KST ({elapsed} 전)";
+			return IsExportOverdue
+				? $"{text} — {RedisBackupExportAlertJob.OverdueMonths}개월이 지났습니다. 새로 내보내세요."
+				: text;
+		}
+	}
+
+	// 다운로드는 브라우저가 별도 요청으로 처리해 끝난 시점을 알 수 없으므로, 기록이 바뀌는지
+	// 잠시 확인한다. 이미 받은 것보다 오래된 백업을 받으면 바뀌지 않는다.
+	private async Task RefreshLastExportedAsync()
+	{
+		DateTime? before = _lastExportedUtc;
+		for (Int32 i = 0; i < 10 && _lastExportedUtc == before; ++i)
+		{
+			await Task.Delay(TimeSpan.FromSeconds(1));
+			_lastExportedUtc = await RedisBackupExportRepository.GetLastExportedAsync();
+		}
 	}
 
 	private async Task RefreshScheduledBackupsAsync()

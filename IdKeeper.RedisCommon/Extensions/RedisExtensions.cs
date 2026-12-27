@@ -28,6 +28,7 @@ public static class RedisExtensions
 		builder.Services.AddSingleton<FeatureSwitchRepository>();
 		builder.Services.AddSingleton<AuditLogRepository>();
 		builder.Services.AddSingleton<RedisBackupScheduleRepository>();
+		builder.Services.AddSingleton<RedisBackupExportRepository>();
 		builder.Services.AddSingleton<SnowflakeLayoutRepository>();
 		builder.Services.AddSingleton<SnowflakeWraparoundAlertRepository>();
 

@@ -15,17 +15,20 @@ public static class RedisBackupEndpoints
 		endpoints.MapGet("/redisbackup/export", async (
 			HttpContext context,
 			[FromServices] RedisBackupService backupService,
+			[FromServices] RedisBackupExportRepository exportRepository,
 			[FromServices] AuditLogRepository auditLogRepository) =>
 		{
 			string actor = context.User.Identity?.Name ?? "unknown";
 
+			DateTime utcNow = DateTime.UtcNow;
 			using MemoryStream stream = new();
 			Int32 count = await backupService.ExportAsync(stream);
 
 			await auditLogRepository.AppendAsync(
 				AuditLogAction.RedisBackupExported, actor, detail: $"{count} keys");
+			await exportRepository.RecordAsync(utcNow);
 
-			string fileName = $"idkeeper-redis-backup-{DateTime.UtcNow:yyyyMMdd-HHmmss}.ndjson";
+			string fileName = RedisBackupFileCatalog.BuildFileName(utcNow);
 			return TypedResults.File(stream.ToArray(), "application/x-ndjson", fileName);
 		}).RequireAuthorization(new AuthorizeAttribute { Roles = Role.Administrator });
 
@@ -33,6 +36,7 @@ public static class RedisBackupEndpoints
 			HttpContext context,
 			[FromQuery] string file,
 			[FromServices] RedisBackupSetting setting,
+			[FromServices] RedisBackupExportRepository exportRepository,
 			[FromServices] AuditLogRepository auditLogRepository) =>
 		{
 			string fileName = Path.GetFileName(file);
@@ -51,6 +55,10 @@ public static class RedisBackupEndpoints
 			string actor = context.User.Identity?.Name ?? "unknown";
 			await auditLogRepository.AppendAsync(
 				AuditLogAction.RedisBackupExported, actor, detail: $"scheduled-download:{fileName}");
+			if (RedisBackupFileCatalog.TryParseTimestampUtc(fileName, out DateTime backupUtc))
+			{
+				await exportRepository.RecordAsync(backupUtc);
+			}
 
 			return Results.File(path, "application/x-ndjson", fileName);
 		}).RequireAuthorization(new AuthorizeAttribute { Roles = Role.Administrator });

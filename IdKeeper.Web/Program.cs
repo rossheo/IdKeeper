@@ -45,6 +45,7 @@ builder.Services.AddSingleton<RedisBackupDiskGate>();
 builder.Services.AddSingleton<RedisBackupMonitor>();
 builder.Services.AddSingleton<RedisBackupJob>();
 builder.Services.AddSingleton<RedisBackupAlertJob>();
+builder.Services.AddSingleton<RedisBackupExportAlertJob>();
 builder.Services.AddSingleton<CredentialSettingsRepository>();
 // 기본 HTTP 로그에는 요청 주소가 그대로 남는데, 웹훅 URL은 비밀 값이므로 로그를 끈다.
 builder.Services.AddHttpClient(nameof(DiscordWebhookSender)).RemoveAllLoggers();
