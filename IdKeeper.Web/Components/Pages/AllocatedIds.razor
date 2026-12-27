@@ -30,27 +30,23 @@
 					 Elevation="0">
 			<Columns>
 				<PropertyColumn Property="x => x.Id" Title="Id" />
-				<PropertyColumn Property="x => x.Requester" Title="Requester" />
-
-				@* skew는 노드 Id별이 아니라 requester별 값이라 AllocatedId 모델에 넣지 않고
-				   별도 조회 결과를 조인해 표시한다 (같은 requester의 행에는 같은 값이 반복된다). *@
-				<TemplateColumn Title="Clock Skew" Sortable="false" Filterable="false">
+				@* 시계 오차는 requester별 값이라 AllocatedId 모델에 넣지 않고 별도 조회 결과를 조인한다.
+				   평소에는 0에 가까워 볼 필요가 없으므로, 서버가 경고 이상으로 판정한 경우에만 표시한다. *@
+				<PropertyColumn Property="x => x.Requester" Title="Requester">
 					<CellTemplate Context="cellContext">
-						@{
-							ClockSkewObservation? skew = GetSkew(cellContext.Item.Requester);
-						}
-						@if (skew is null)
-						{
-							<MudText Typo="Typo.body2">-</MudText>
-						}
-						else
-						{
-							<MudText Typo="Typo.body2" Color="@GetSkewColor(skew)">
-								@FormatSkew(skew)
-							</MudText>
-						}
+						<div class="d-flex align-center gap-1">
+							<span>@cellContext.Item.Requester</span>
+							@if (GetSkewProblem(cellContext.Item.Requester) is { } skew)
+							{
+								<MudTooltip Text="@FormatSkew(skew)" Placement="Placement.Top">
+									<MudIcon Icon="@Icons.Material.Filled.Warning"
+											 Size="Size.Small"
+											 Color="@GetSkewColor(skew)" />
+								</MudTooltip>
+							}
+						</div>
 					</CellTemplate>
-				</TemplateColumn>
+				</PropertyColumn>
 
 				<PropertyColumn Property="x => x.CreatedAtUtc"
 								Title=@DateTimeConstant.ConvertTitle("Created", _useKst)>
@@ -175,33 +171,22 @@
 		}
 	}
 
-	private ClockSkewObservation? GetSkew(string requester) =>
-		_skews.GetValueOrDefault(requester);
-
-	// 부호 규약: 양수 = 클라이언트가 서버보다 뒤처짐(위험), 음수 = 앞섬(안전). 부호만으로는
-	// 운영자가 방향을 알 수 없어 한글을 함께 적고, 오래된 관측이 현재 상태처럼 읽히지 않도록
-	// 경과 시간을 붙인다. skew는 시각이 아니라 기간이라 _useKst 토글의 영향을 받지 않는다.
-	private static string FormatSkew(ClockSkewObservation skew)
-	{
-		string elapsed = DateTimeConstant.GetElapsedTime(skew.ObservedAtUtc);
-		if (skew.SkewSeconds == 0)
-		{
-			// 0은 뒤처짐도 앞섬도 아니다. 방향을 붙이면 오해를 준다.
-			return $"0s (동기, {elapsed})";
-		}
-
-		string direction = skew.SkewSeconds > 0 ? "뒤처짐" : "앞섬";
-		return $"{skew.SkewSeconds:+#;-#;0}s ({direction}, {elapsed})";
-	}
-
 	// 임계값은 서버(IdKeeper.ApiService)만 알고 있고 Web은 그 설정을 참조하지 않는다.
 	// 그래서 밴드를 재계산하지 않고 서버가 저장한 판정 등급을 그대로 쓴다.
-	private static Color GetSkewColor(ClockSkewObservation skew) => skew.Severity switch
+	private ClockSkewObservation? GetSkewProblem(string requester) =>
+		_skews.GetValueOrDefault(requester) is { Severity: not ClockSkewSeverity.None } skew ? skew : null;
+
+	// 부호 규약: 양수 = 클라이언트가 서버보다 뒤처짐(위험), 음수 = 앞섬. 측정은 할당·갱신 때만
+	// 하므로, 오래된 값이 현재 상태처럼 읽히지 않도록 측정한 시점을 함께 적는다.
+	private static string FormatSkew(ClockSkewObservation skew)
 	{
-		ClockSkewSeverity.Reject => Color.Error,
-		ClockSkewSeverity.Warn => Color.Warning,
-		_ => Color.Default,
-	};
+		string direction = skew.SkewSeconds > 0 ? "뒤처짐" : "앞섬";
+		string elapsed = DateTimeConstant.GetElapsedTime(skew.ObservedAtUtc).TrimStart('-');
+		return $"클라이언트 시계가 서버보다 {Math.Abs(skew.SkewSeconds)}초 {direction} ({elapsed} 전 측정)";
+	}
+
+	private static Color GetSkewColor(ClockSkewObservation skew) =>
+		skew.Severity == ClockSkewSeverity.Reject ? Color.Error : Color.Warning;
 
 	private Task OnUseKstChanged()
 	{
