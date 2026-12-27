@@ -93,3 +93,13 @@ sync-over-async가 되어 `SynchronizationContext`가 있는 소비자(WPF·WinF
 | `Requester` | 자동 | 요청자 식별자 — 지정하지 않는 것을 권장 |
 
 잘못된 값은 기동 시점에 검증되어 애플리케이션이 즉시 실패한다.
+
+## 지표
+
+OpenTelemetry를 쓰는 앱은 `metrics.AddMeter(SnowflakeClientMetrics.MeterName)`으로 수집할 수 있다.
+수집하지 않으면 값은 버려진다.
+
+| 지표 | 단위 | 설명 |
+|---|---|---|
+| `idkeeper.client.ids.issued` | 개 | 발급한 SnowflakeId 수(누적) |
+| `idkeeper.client.lease.remaining` | 초 | 임대가 만료되기까지 남은 시간. 정상이면 임대 기간의 절반 근처에서 갱신되어 다시 늘어난다. 0이면 발급이 중단된 상태이고, 아직 임대를 받지 못했으면 값이 없다 |

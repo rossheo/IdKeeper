@@ -1,6 +1,7 @@
 using Asp.Versioning;
 using IdKeeper.ApiService.AuthorizationFilters;
 using IdKeeper.ApiService.ClockSkew;
+using IdKeeper.ApiService.Metrics;
 using IdKeeper.ApiService.Requests;
 using IdKeeper.ApiService.Responses;
 using IdKeeper.ApiService.Settings;
@@ -17,7 +18,8 @@ namespace IdKeeper.ApiService.Controllers;
 public class IdKeeperControllerRenew(
 	AllocatedIdRepository allocatedIdRepository,
 	IdKeeperSetting setting,
-	ClockSkewPolicy clockSkewPolicy) : ControllerBase
+	ClockSkewPolicy clockSkewPolicy,
+	IdKeeperMetrics metrics) : ControllerBase
 {
 	[HttpPost("Renew")]
 	[ServiceFilter<XApiKeyFilter>]
@@ -39,6 +41,8 @@ public class IdKeeperControllerRenew(
 
 		RenewResult result = await allocatedIdRepository.RenewAsync(
 			request.Requester, setting.LeaseDuration, actor, remoteIp, cancellationToken);
+
+		metrics.RecordRenew(result is RenewResult.Success ? "success" : "not_found");
 
 		return result switch
 		{

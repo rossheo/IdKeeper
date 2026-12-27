@@ -49,6 +49,7 @@ internal class SnowflakeHostedService : BackgroundService, ISnowflakeIdGenerator
 	// 발급 스레드와 셧다운 스레드에서도 접근하므로 Volatile로 다룬다. null은 "만료 없음"으로,
 	// 임대를 받기 전이거나 반납 중일 때다. 이때 새 발급은 _generatorSlots가 null이라 막힌다.
 	private NodeLease? _lease;
+	private readonly SnowflakeClientMetrics _metrics;
 
 	/// <summary>
 	/// 만료 판단에 쓰는 시계. 테스트에서만 바꾼다 — 생성자 인자로 두면 소비자 앱이 DI에 등록한
@@ -66,6 +67,7 @@ internal class SnowflakeHostedService : BackgroundService, ISnowflakeIdGenerator
 		_scopeFactory = scopeFactory;
 		_options = options;
 		_hostLifetime = hostLifetime;
+		_metrics = new SnowflakeClientMetrics(() => Volatile.Read(ref _lease));
 
 		// requester는 프로세스 인스턴스마다 유일해야 한다 — SnowflakeClientOptions.Requester 주석 참고.
 		_requester = string.IsNullOrWhiteSpace(options.Requester)
@@ -344,6 +346,9 @@ internal class SnowflakeHostedService : BackgroundService, ISnowflakeIdGenerator
 	/// <summary>현재 임대. 테스트에서 갱신이 반영됐는지 확인하는 용도다.</summary>
 	internal NodeLease? CurrentLease => Volatile.Read(ref _lease);
 
+	/// <summary>이 인스턴스의 지표. 테스트에서 다른 인스턴스의 값과 구분하는 용도다.</summary>
+	internal SnowflakeClientMetrics Metrics => _metrics;
+
 	private bool IsLeaseExpired => Volatile.Read(ref _lease) is { IsExpired: true };
 
 	/// <summary>
@@ -380,6 +385,7 @@ internal class SnowflakeHostedService : BackgroundService, ISnowflakeIdGenerator
 			// Take가 다음 밀리초를 기다리는 사이 리스가 만료됐을 수 있다 — 이미 만료된 노드 Id로
 			// 만든 값은 다른 프로세스와 겹칠 수 있으므로 버린다.
 			EnsureStillValid();
+			_metrics.RecordIssued(1);
 			return id;
 		}
 		finally
@@ -437,7 +443,13 @@ internal class SnowflakeHostedService : BackgroundService, ISnowflakeIdGenerator
 		EnterAllocating();
 		try
 		{
-			return await AllocateIdCoreAsync(count, cancellationToken).ConfigureAwait(false);
+			IReadOnlyList<Int64> ids =
+				await AllocateIdCoreAsync(count, cancellationToken).ConfigureAwait(false);
+			if (ids.Count > 0)
+			{
+				_metrics.RecordIssued(ids.Count);
+			}
+			return ids;
 		}
 		finally
 		{
@@ -823,6 +835,7 @@ internal class SnowflakeHostedService : BackgroundService, ISnowflakeIdGenerator
 		// TakeFromSlotAsync의 Release()가 ObjectDisposedException을 던질 수 있다.
 		// AvailableWaitHandle을 쓰지 않는 한 dispose 자체가 사실상 불필요하다.
 		_initLock.Dispose();
+		_metrics.Dispose();
 		base.Dispose();
 	}
 }

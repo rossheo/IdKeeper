@@ -54,7 +54,8 @@ public static class Extensions
 			{
 				metrics.AddAspNetCoreInstrumentation()
 					.AddHttpClientInstrumentation()
-					.AddRuntimeInstrumentation();
+					.AddRuntimeInstrumentation()
+					.AddMeter("IdKeeper.*");
 			})
 			.WithTracing(tracing =>
 			{

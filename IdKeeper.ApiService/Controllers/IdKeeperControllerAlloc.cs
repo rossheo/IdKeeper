@@ -1,6 +1,7 @@
 using Asp.Versioning;
 using IdKeeper.ApiService.AuthorizationFilters;
 using IdKeeper.ApiService.ClockSkew;
+using IdKeeper.ApiService.Metrics;
 using IdKeeper.ApiService.Requests;
 using IdKeeper.ApiService.Responses;
 using IdKeeper.ApiService.Settings;
@@ -19,7 +20,8 @@ public class IdKeeperControllerAlloc(
 	AllocatedIdRepository allocatedIdRepository,
 	IdKeeperSetting setting,
 	SnowflakeLayoutHolder snowflakeLayoutHolder,
-	ClockSkewPolicy clockSkewPolicy) : ControllerBase
+	ClockSkewPolicy clockSkewPolicy,
+	IdKeeperMetrics metrics) : ControllerBase
 {
 	[HttpPost("Alloc")]
 	[ServiceFilter<XApiKeyFilter>]
@@ -41,6 +43,7 @@ public class IdKeeperControllerAlloc(
 			allowReject: true, cancellationToken);
 		if (skewVerdict.Reject)
 		{
+			metrics.RecordAlloc("clock_skew");
 			return Conflict(skewVerdict.RejectMessage);
 		}
 
@@ -51,10 +54,12 @@ public class IdKeeperControllerAlloc(
 		switch (result)
 		{
 			case AllocResult.AlreadyExists:
+				metrics.RecordAlloc("already_exists");
 				logger.LogWarning("Already exist same requester. Cannot allocate ids.");
 				return Conflict("Already exist same requester. Cannot allocate ids.");
 
 			case AllocResult.InsufficientIds:
+				metrics.RecordAlloc("insufficient_ids");
 				logger.LogWarning(
 					"Concurrent allocation contention or capacity exceeded. " +
 					"Requester {Requester}, Requested {RequestedCount}.",
@@ -64,6 +69,7 @@ public class IdKeeperControllerAlloc(
 					"allocation reduced availability. Please try again.");
 
 			case AllocResult.Success success:
+				metrics.RecordAlloc("success");
 				IdKeeperResponseV1Alloc response = new()
 				{
 					BaseDateTime = new DateTimeOffset(layout.BaseDateTime, TimeSpan.Zero),

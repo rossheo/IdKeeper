@@ -175,6 +175,17 @@ Redis는 변경 사항을 AOF로 1초마다 디스크에 기록하므로, 갑자
   - 강제로 진행하면 대상에만 있는 할당은 유지하고, 겹치는 번호는 원본의 할당으로 바꾼다.
   - 겹치는 번호를 쓰던 대상 쪽 클라이언트는 다음 Renew에서 거부되어 발급을 멈추지만, 그전까지는 SnowflakeId가 중복될 수 있으므로 **먼저 종료해야 한다.**
 
+## 운영 지표
+OTLP 수집기를 설정하면(`OTEL_EXPORTER_OTLP_ENDPOINT`) HTTP·런타임 기본 지표와 함께 아래 지표를 보낸다. 지표만으로는 알림이 오지 않으므로 필요한 알림은 수집기에서 설정한다.
+
+| 지표 | 서비스 | 설명 |
+| --- | --- | --- |
+| `idkeeper.client.ids.issued` | SnowflakeApiService | 발급한 SnowflakeId 수(누적) |
+| `idkeeper.client.lease.remaining` | SnowflakeApiService | 노드 Id 임대가 만료되기까지 남은 시간(초). 0이면 발급이 중단된 상태 |
+| `idkeeper.lease.requests` | ApiService | 할당·갱신 요청 수. `operation`(`alloc`, `renew`)과 `result`(`success`, `already_exists`, `insufficient_ids`, `clock_skew`, `not_found`)로 구분 |
+| `idkeeper.node_ids.used` | ApiService | 할당된 노드 Id 수(1분마다 갱신). 모든 레플리카가 같은 값을 보내므로 합산하지 말고 최댓값을 쓴다 |
+| `idkeeper.auth.rejections` | ApiService | API 키·IP 검사에서 거부한 요청 수. `reason`으로 구분 |
+
 ## 클라이언트 시계 오차(clock skew) 탐지
 - 위 유예는 "시계 오차 < 유예 시간"일 때만 안전하다. 그 조건이 깨졌는지 서버가 직접 판정한다.
   - 클라이언트는 이 방향(자기 시계가 뒤처짐)을 스스로 검출할 수 없다. 서버의 현재 시각이 필요하기 때문이다.

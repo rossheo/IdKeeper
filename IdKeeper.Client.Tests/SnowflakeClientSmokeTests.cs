@@ -1,4 +1,5 @@
-﻿using System.Net;
+﻿using System.Diagnostics.Metrics;
+using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
 using IdGen;
@@ -130,6 +131,42 @@ public sealed class SnowflakeClientSmokeTests : IDisposable
 	private void SetExpiredLease() => SetLease(
 		age: TimeSpan.FromMinutes(51), duration: TimeSpan.FromMinutes(50),
 		renewAfter: TimeSpan.FromMinutes(25));
+
+	/// <summary>발급에 성공한 개수만 세고, 남은 임대 시간은 임대가 있을 때만 0 이상으로 내보낸다.</summary>
+	[Fact]
+	public async Task Metrics_ReportIssuedIdsAndLeaseRemaining()
+	{
+		Int64 issued = 0;
+		List<double> remaining = [];
+		using MeterListener listener = new();
+		listener.InstrumentPublished = (instrument, l) =>
+		{
+			if (ReferenceEquals(instrument.Meter, _sut.Metrics.Meter))
+				l.EnableMeasurementEvents(instrument);
+		};
+		listener.SetMeasurementEventCallback<Int64>((_, value, _, _) => Interlocked.Add(ref issued, value));
+		listener.SetMeasurementEventCallback<double>((_, value, _, _) => remaining.Add(value));
+		listener.Start();
+
+		listener.RecordObservableInstruments();
+		Assert.Empty(remaining);
+
+		SetSlots();
+		SetLease(
+			age: TimeSpan.FromMinutes(10), duration: TimeSpan.FromMinutes(50),
+			renewAfter: TimeSpan.FromMinutes(25));
+		_sut.NextId();
+		await _sut.NextIdsAsync(2_500, CancellationToken.None);
+		listener.RecordObservableInstruments();
+		Assert.Equal(2_501, issued);
+		Assert.Equal(TimeSpan.FromMinutes(40).TotalSeconds, Assert.Single(remaining), 1.0);
+
+		SetExpiredLease();
+		Assert.Throws<SnowflakeNotReadyException>(() => _sut.NextId());
+		listener.RecordObservableInstruments();
+		Assert.Equal(2_501, issued);
+		Assert.Equal(0, remaining[^1]);
+	}
 
 	/// <summary>
 	/// 다수 스레드의 동시 발급 결과에 중복 ID가 없어야 한다.

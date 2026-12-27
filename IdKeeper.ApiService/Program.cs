@@ -5,6 +5,7 @@ using FluentValidation.AspNetCore;
 using IdKeeper.ApiService.AuthorizationFilters;
 using IdKeeper.ApiService.ClockSkew;
 using IdKeeper.ApiService.Caching;
+using IdKeeper.ApiService.Metrics;
 using IdKeeper.ApiService.Settings;
 using IdKeeper.ApiService.Transformers;
 using IdKeeper.Common.Constants;
@@ -61,6 +62,9 @@ builder.Services.AddHostedService<CidrCacheRefreshService>();
 builder.Services.AddSingleton<SnowflakeLayoutHolder>();
 
 builder.Services.AddSingleton<ClockSkewPolicy>();
+
+builder.Services.AddSingleton<IdKeeperMetrics>();
+builder.Services.AddHostedService<NodeIdUsageService>();
 
 // TickerQ.Caching.StackExchangeRedis(v10.4.0)는 도입하지 않는다: 패키지의 Redis 키에 해시태그가 없어
 // 실제 hash-slot 샤딩 Redis Cluster에서 CROSSSLOT 위험이 있고, CronTicker 시딩(MigrateDefinedCronTickers)이
