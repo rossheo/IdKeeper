@@ -70,7 +70,7 @@ jobs:
               -p:GitHubRepositoryUrl=https://github.com/${{ github.repository }}
           done
 
-      - name: Delete old package versions (최신 10개만 보관)
+      - name: Delete old package versions (최신 30개만 보관)
         # GITHUB_TOKEN으로 삭제하려면 패키지 설정에서 이 저장소에 Admin 권한을
         # 부여해야 한다. 권한이 없어 실패해도 위 publish 단계는 이미 끝난
         # 뒤이므로, 정리 실패가 배포 실패처럼 보이지 않도록 계속 진행한다.
@@ -79,5 +79,7 @@ jobs:
         with:
           package-name: idkeeper-${{ matrix.service }}
           package-type: container
-          min-versions-to-keep: 10
+          # 빌드마다 버전 태그와 latest가 하나씩 쌓이므로 약 15개 빌드 분량이다. 운영은 버전 태그로
+          # 배포하므로, 너무 적으면 실행 중인 버전이 지워져 다른 노드에서 파드가 뜨지 못한다.
+          min-versions-to-keep: 30
           token: ${{ secrets.GITHUB_TOKEN }}
